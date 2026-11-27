@@ -55,6 +55,7 @@ export const MESSAGE_SEGMENTS: SegmentedItem[] = [
   { key: 'notif', label: '通知' },
   { key: 'dm', label: '私信' },
 ];
+const MESSAGE_BADGE_ANCHOR_WIDTH_VP: number = 56;
 
 // —— 顶栏（嵌套 HdsNavigation，路线 B，同首页结构）——
 // bottomBuilder 分段行高：40 控件（参考App 实测栏高）+ 上方 14 / 下方 28 材质投影净空
@@ -1530,22 +1531,24 @@ export struct MessagePage {
           ForEach(
             MESSAGE_SEGMENTS,
             (item: SegmentedItem, index: number) => {
-              Column() {
+              Stack({ alignContent: Alignment.Center }) {
                 if (this.tabBadgeCount(index) > 0) {
                   Badge({
                     count: this.tabBadgeCount(index),
-                    position: BadgePosition.RightTop,
+                    position: BadgePosition.Right,
                     style: { badgeColor: $r('app.color.semantic_red'), color: ColorTokens.onDanger, badgeSize: 14 },
                   }) {
                     Text(item.label)
                       .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
+                      .width(MESSAGE_BADGE_ANCHOR_WIDTH_VP)
+                      .height(LayoutTokens.segmentedHeight)
                       .opacity(0)
                   }
                 }
               }
+              .width(MESSAGE_BADGE_ANCHOR_WIDTH_VP)
               .layoutWeight(1)
               .height('100%')
-              .justifyContent(FlexAlign.Center)
             },
             (item: SegmentedItem, index: number): string => item.key + '-' + String(this.tabBadgeCount(index))
           )
