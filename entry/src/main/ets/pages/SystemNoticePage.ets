@@ -460,8 +460,19 @@ export struct SystemNoticePage {
     .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
     .height(56)
     .padding({ left: SpaceTokens.xs, right: SpaceTokens.xs })
-    .backgroundColor(ColorTokens.elevated)
+  }
+
+  @Builder
+  noticeBottomOverlay(): void {
+    Stack() {
+      this.bottomBar()
+    }
+    .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
+    .height(56)
+    .backgroundColor(Color.Transparent)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
     .borderRadius(RadiusTokens.pill)
+    .clip(true)
   }
 
   build() {
@@ -490,13 +501,6 @@ export struct SystemNoticePage {
         .onRefreshing((): void => { this.refresh(); })
         .width('100%')
         .height('100%')
-
-        Row() {
-          this.bottomBar()
-        }
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-        .position({ left: 0, right: 0, bottom: SpaceTokens.md + this.bottomBarInset })
       }
       .width('100%')
       .height('100%')
@@ -509,6 +513,10 @@ export struct SystemNoticePage {
     .width('100%')
     .height('100%')
     .backgroundColor(ColorTokens.canvas)
+    .overlay(this.noticeBottomOverlay(), {
+      align: Alignment.Bottom,
+      offset: { y: -(SpaceTokens.md + this.bottomBarInset) },
+    })
     .transition(buildPageTransition())
   }
 }
