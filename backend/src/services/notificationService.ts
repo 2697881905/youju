@@ -255,6 +255,15 @@ export async function markAllRead(userId: number): Promise<number> {
   return res.count;
 }
 
+export async function deleteForUser(userId: number, ids: number[]): Promise<number> {
+  const uniqueIds = Array.from(new Set(ids));
+  if (uniqueIds.length === 0) return 0;
+  const res = await prisma.notification.deleteMany({
+    where: { id: { in: uniqueIds }, userId },
+  });
+  return res.count;
+}
+
 // ===== 安全触发辅助（供评论/互动服务调用，绝不阻断主流程） =====
 
 // 评论中 @提及：命中真实用户则发 mention 通知

@@ -23,6 +23,7 @@ jest.mock('../prisma', () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
+      deleteMany: jest.fn(),
       groupBy: jest.fn(),
     },
     post: {
@@ -299,6 +300,29 @@ describe('GET/POST /v1/notifications', () => {
     expect(mockPrisma.notification.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: TEST_USER_ID, read: false }, data: { read: true } }),
     );
+  });
+
+  it('POST /delete 缺 Authorization → UNAUTHORIZED(401)', async () => {
+    const res = await req('POST', '/v1/notifications/delete', { ids: [1, 2] });
+    expect(res.status).toBe(401);
+    expect(res.json.code).toBe(CODE.UNAUTHORIZED);
+  });
+
+  it('POST /delete 空 ids → BAD_REQUEST(400)', async () => {
+    const res = await req('POST', '/v1/notifications/delete', { ids: [] }, authHeader());
+    expect(res.status).toBe(400);
+    expect(res.json.code).toBe(CODE.BAD_REQUEST);
+    expect(mockPrisma.notification.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('POST /delete 只删除当前用户选中的通知并返回数量', async () => {
+    mockPrisma.notification.deleteMany.mockResolvedValue({ count: 2 });
+    const res = await req('POST', '/v1/notifications/delete', { ids: [1, 2, 2] }, authHeader());
+    expect(res.status).toBe(200);
+    expect(res.json.data).toEqual({ count: 2 });
+    expect(mockPrisma.notification.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: [1, 2] }, userId: TEST_USER_ID },
+    });
   });
 });
 

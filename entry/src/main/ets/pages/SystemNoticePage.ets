@@ -1,34 +1,25 @@
-// 系统通知页：三类互动视图（赞和收藏/新增关注/评论）之外的 system 消息收纳处 ——
-// 审核结果（已通过/未通过审核）、举报回执（因被举报正在审核中 / 你的举报已处理）等。
-//
-// 约定：
-// - 进入即把本页可见的系统通知全部标记已读（红点即时回落，底部 Tab 未读数以服务端为准校正）；
-//   消息本身不删除，「已读」只影响红点。
-// - 点单条：带 postId 的通知跳原帖详情（审核结果类通知指向被处理的内容）。
-// - 管理员的「举报中心」置顶消息归口消息页的举报中心入口，不在本页重复展示（其已读由入口清）。
-// - 标读完成即自增 systemNoticeRefreshSignal：消息页监听后重拉列表，入口红点/预览即时刷新
-//   （放在标读完成处而不是 aboutToDisappear：用户读得快、未等服务端标完就返回时，
-//   信号也会在标读真正落库后才发出，重拉拿到的不会是旧的未读状态）。
+// 系统通知页：三类互动视图之外的 system 消息收纳处。
+// 进入页不再自动标读；底部「全部已读」由用户主动触发。
+// 点「删除」进入多选态，每条尾部使用系统 Checkbox，底部切换为「删除 / 全选」。
 import { NotificationItem } from '../models/types';
-import { listNotifications, markNotificationRead, getUnreadCount } from '../services/api';
+import { listNotifications, markNotificationRead, getUnreadCount, deleteNotifications } from '../services/api';
 import { getToken, getIsAdmin } from '../utils/auth';
 import { openPostDetail, openPostDetailAtComment } from '../utils/nav';
 import { timeAgo } from '../utils/format';
 import { notifIconRes } from '../utils/actionIcons';
 import { buildPageTransition } from '../utils/styles';
-import { barBottomReserve, bottomNavInset } from '../utils/cardTokens';
+import { safeShowToast } from '../utils/toast';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
-import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
-import { buildPageTitleBarOptions, GlassTitleRow, GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
+import type { HdsNavigationTitleBarOptions, TitleBarContentOptions } from '@kit.UIDesignKit';
+import { buildPageTitleBarOptions, buildGlassTitleBarStyle, GlassTitleRow, GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
 import { EmptyState } from '../design/components/EmptyState';
-import { MessageRow } from '../design/components/MessageRow';
 import { Reveal } from '../design/motion/Reveal';
 import { ColorTokens } from '../design/tokens/color';
 import { IconTokens } from '../design/tokens/icon';
-import { SpaceTokens } from '../design/tokens/space';
+import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { RadiusTokens } from '../design/tokens/radius';
 
-// 单页取满上限（系统通知量级很小；limit 服务端上限 50）
 const PAGE_SIZE: number = 50;
 
 @Entry
@@ -38,10 +29,14 @@ export struct SystemNoticePage {
   @State loading: boolean = true;
   @State error: string = '';
   @State refreshing: boolean = false;
+  @State selecting: boolean = false;
+  @State selectedIds: number[] = [];
+  @State deleting: boolean = false;
+  @State markingAll: boolean = false;
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
+  @StorageLink('bottomNavInsetVp') bottomInset: number = 0;
   private pageScroller: Scroller = new Scroller();
 
-  // 「举报中心」置顶消息：管理员视角归口消息页的举报中心入口（与 MessagePage 同口径）
   private isReportCenterItem(item: NotificationItem): boolean {
     if (item.pinned !== true) {
       return false;
@@ -58,7 +53,6 @@ export struct SystemNoticePage {
   }
 
   aboutToAppear(): void {
-    // 入口只在登录态下可见；此处兜底未登录直入（如深链）时退回，不发请求
     if (getToken() === '') {
       this.getUIContext().getRouter().back();
       return;
@@ -73,15 +67,86 @@ export struct SystemNoticePage {
       const res = await listNotifications(1, PAGE_SIZE, 'system');
       this.list = res.list.filter((it: NotificationItem): boolean => this.isVisibleNotice(it));
       this.loading = false;
-      this.markAllRead();
     } catch (e) {
       this.error = (e as Error).message || '加载失败';
       this.loading = false;
     }
   }
 
-  // 进页即标读：先就地置读（界面立即无红点），再逐条同步后端；
-  // 最后拉一次权威未读数写回 AppStorage（底部 Tab 红点与其他页面共享同一计数）。
+  private hasUnread(): boolean {
+    return this.list.some((it: NotificationItem): boolean => it.read !== true);
+  }
+
+  private selectedCount(): number {
+    return this.selectedIds.length;
+  }
+
+  private allSelected(): boolean {
+    return this.list.length > 0 && this.selectedIds.length === this.list.length;
+  }
+
+  private isSelected(id: number): boolean {
+    return this.selectedIds.indexOf(id) >= 0;
+  }
+
+  private setSelected(id: number, selected: boolean): void {
+    if (id <= 0) {
+      return;
+    }
+    if (selected) {
+      if (this.selectedIds.indexOf(id) < 0) {
+        this.selectedIds = this.selectedIds.concat([id]);
+      }
+    } else {
+      this.selectedIds = this.selectedIds.filter((selectedId: number): boolean => selectedId !== id);
+    }
+  }
+
+  private toggleSelection(item: NotificationItem): void {
+    if (item.id === undefined) {
+      return;
+    }
+    this.setSelected(item.id, !this.isSelected(item.id));
+  }
+
+  private enterSelection(): void {
+    if (this.list.length === 0 || this.deleting) {
+      return;
+    }
+    this.selectedIds = [];
+    this.selecting = true;
+  }
+
+  private exitSelection(): void {
+    this.selecting = false;
+    this.selectedIds = [];
+  }
+
+  private toggleSelectAll(): void {
+    if (this.allSelected()) {
+      this.selectedIds = [];
+      return;
+    }
+    const ids: number[] = [];
+    for (const item of this.list) {
+      if (item.id !== undefined) {
+        ids.push(item.id);
+      }
+    }
+    this.selectedIds = ids;
+  }
+
+  private primaryActionEnabled(): boolean {
+    if (this.deleting || this.markingAll) {
+      return false;
+    }
+    return this.selecting ? this.selectedCount() > 0 : this.hasUnread();
+  }
+
+  private secondaryActionEnabled(): boolean {
+    return !this.deleting && !this.markingAll && this.list.length > 0;
+  }
+
   private async markAllRead(): Promise<void> {
     const unreadIds: number[] = [];
     const next: NotificationItem[] = [];
@@ -111,22 +176,54 @@ export struct SystemNoticePage {
       try {
         await markNotificationRead(id);
       } catch (e) {
-        // 忽略：下次进页重试（已读失败不影响阅读）
+        // 已读失败不影响本次阅读，下次进页重试。
       }
     }
     try {
       const res = await getUnreadCount();
       AppStorage.setOrCreate('unreadMessageCount', res.count);
     } catch (e) {
-      // 忽略：红点计数刷新失败不阻断本页
+      // 红点计数刷新失败不阻断本页。
     }
-    // 标读已全部落库：广播给消息页重拉列表（入口红点/预览即时回落）
+    this.bumpRefreshSignal();
+  }
+
+  private async onMarkAllPressed(): Promise<void> {
+    if (this.markingAll || !this.hasUnread()) {
+      return;
+    }
+    this.markingAll = true;
+    try {
+      await this.markAllRead();
+      safeShowToast(this.getUIContext(), { message: '已全部标为已读' });
+    } finally {
+      this.markingAll = false;
+    }
+  }
+
+  private async deleteSelected(): Promise<void> {
+    if (this.deleting || this.selectedCount() === 0) {
+      return;
+    }
+    this.deleting = true;
+    try {
+      const result = await deleteNotifications(this.selectedIds);
+      this.exitSelection();
+      await this.load();
+      this.bumpRefreshSignal();
+      safeShowToast(this.getUIContext(), { message: '已删除 ' + String(result.count) + ' 条通知' });
+    } catch (e) {
+      safeShowToast(this.getUIContext(), { message: (e as Error).message });
+    } finally {
+      this.deleting = false;
+    }
+  }
+
+  private bumpRefreshSignal(): void {
     const cur: number = (AppStorage.get<number>('systemNoticeRefreshSignal') ?? 0) as number;
     AppStorage.setOrCreate('systemNoticeRefreshSignal', cur + 1);
   }
 
-  // 点单条：带 postId（审核结果/举报回执类）跳原帖详情；
-  // 带 commentId（评论类审核结果/回执）精准定位到该条评论（已下架评论不可见时退回帖子顶部）
   private onRowClick(item: NotificationItem): void {
     if (item.postId === undefined || item.postId === null) {
       return;
@@ -141,15 +238,38 @@ export struct SystemNoticePage {
   }
 
   private titleBarOptions(): HdsNavigationTitleBarOptions {
+    if (this.selecting) {
+      const content: TitleBarContentOptions = {
+        backIcon: {
+          icon: $r('sys.symbol.xmark'),
+          label: '退出选择',
+          action: (): void => { this.exitSelection(); },
+        },
+        stackBuilder: (): void => { this.titleRow(); },
+      } as TitleBarContentOptions;
+      return {
+        content: content,
+        style: buildGlassTitleBarStyle(),
+        avoidLayoutSafeArea: true,
+        enableComponentSafeArea: false,
+      };
+    }
     return buildPageTitleBarOptions({
       back: (): void => { this.getUIContext().getRouter().back(); },
       stackBuilder: (): void => { this.titleRow(); },
     });
   }
 
+  private titleText(): string {
+    if (!this.selecting) {
+      return '系统通知';
+    }
+    return this.selectedCount() > 0 ? '已选择 ' + String(this.selectedCount()) + ' 项' : '未选择';
+  }
+
   @Builder
   titleRow(): void {
-    GlassTitleRow({ title: '系统通知', serif: true })
+    GlassTitleRow({ title: this.titleText(), serif: !this.selecting })
   }
 
   private refresh(): void {
@@ -164,18 +284,65 @@ export struct SystemNoticePage {
 
   @Builder
   noticeRow(item: NotificationItem) {
-    MessageRow({
-      title: item.content ?? '',
-      subtitle: timeAgo(item.createdAt),
-      useIcon: true,
-      icon: notifIconRes('system'),
-      unread: item.read !== true,
-      titleMaxLines: 2,
-      subtitleMaxLines: 1,
-      action: (): void => {
+    Row({ space: SpaceTokens.item }) {
+      SymbolGlyph(notifIconRes('system'))
+        .fontSize(IconTokens.empty)
+        .fontColor([ColorTokens.icon])
+      Column({ space: SpaceTokens.xs }) {
+        Text(item.content ?? '')
+          .fontSize(TypeTokens.body.size)
+          .fontFamily(TypeTokens.fontFamily)
+          .fontWeight(TypeTokens.headline.weight)
+          .lineHeight(TypeTokens.body.lineHeight)
+          .letterSpacing(TypeTokens.body.tracking)
+          .fontColor(ColorTokens.primary)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Column({ space: SpaceTokens.xs }) {
+        Text(timeAgo(item.createdAt))
+          .fontSize(TypeTokens.overline.size)
+          .fontFamily(TypeTokens.fontFamily)
+          .fontWeight(TypeTokens.caption.weight)
+          .lineHeight(TypeTokens.overline.lineHeight)
+          .letterSpacing(TypeTokens.overline.tracking)
+          .fontColor(ColorTokens.tertiary)
+          .maxLines(1)
+        if (this.selecting) {
+          Checkbox()
+            .select(item.id !== undefined && this.isSelected(item.id))
+            .selectedColor(ColorTokens.brand)
+            .width(22)
+            .height(22)
+            .onChange((value: boolean): void => {
+              if (item.id !== undefined) {
+                this.setSelected(item.id, value);
+              }
+            })
+        } else {
+          Circle({ width: SpaceTokens.sm, height: SpaceTokens.sm })
+            .fill(ColorTokens.danger)
+            .opacity(item.read !== true ? 1 : 0)
+        }
+      }
+      .alignItems(HorizontalAlign.End)
+    }
+    .width('100%')
+    .padding({ top: SpaceTokens.item, bottom: SpaceTokens.item })
+    .alignItems(VerticalAlign.Center)
+    .onClick((): void => {
+      if (this.selecting) {
+        this.toggleSelection(item);
+      } else {
         this.onRowClick(item);
-      },
+      }
     })
+    Divider()
+      .height(LayoutTokens.hairlineWidth)
+      .color(ColorTokens.separator)
+      .margin({ left: IconTokens.empty + SpaceTokens.item })
   }
 
   @Builder
@@ -210,59 +377,128 @@ export struct SystemNoticePage {
       Column({ space: SpaceTokens.none }) {
         ForEach(
           this.list,
-          (item: NotificationItem, idx: number) => {
-            Reveal({ index: idx % 5 }) {
+          (item: NotificationItem) => {
+            Reveal({ index: 0 }) {
               this.noticeRow(item)
             }
           },
-          // key 必须包含已读状态：ForEach 复用相同 key 的行时不刷新子组件 @Prop，
-          // 否则进页标读后未读圆点不会消失（与消息页通知列表同一坑）。
-          (item: NotificationItem) => String(item.id ?? 0) + (item.read ? '-r' : '-u'),
+          (item: NotificationItem): string => String(item.id ?? 0) + (item.read ? '-r' : '-u') +
+            (this.selecting ? '-s' : '-n') + (item.id !== undefined && this.isSelected(item.id) ? '-c' : '-o'),
         )
-        // 底部预留：为系统手势区让出滚动空间（本页无悬浮底栏）
-        Column() {
-          Blank().width('100%').height(barBottomReserve())
-        }
-        .width('100%')
       }
       .width('100%')
       .constraintSize({ minHeight: '100%' })
     }
   }
 
+  @Builder
+  bottomBar(): void {
+    Row() {
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Column({ space: SpaceTokens.inlineTight }) {
+          SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
+            .fontSize(20)
+            .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
+          Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
+            .fontSize(TypeTokens.caption.size)
+            .fontFamily(TypeTokens.fontFamily)
+            .fontWeight(TypeTokens.caption.weight)
+            .fontColor(this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
+      .layoutWeight(1)
+      .height(52)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
+      .borderWidth(0)
+      .enabled(this.primaryActionEnabled())
+      .opacity(this.primaryActionEnabled() ? 1 : 0.35)
+      .onClick((): void => {
+        if (this.selecting) {
+          this.deleteSelected();
+        } else {
+          this.onMarkAllPressed();
+        }
+      })
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Column({ space: SpaceTokens.inlineTight }) {
+          SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
+            .fontSize(20)
+            .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
+          Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
+            .fontSize(TypeTokens.caption.size)
+            .fontFamily(TypeTokens.fontFamily)
+            .fontWeight(TypeTokens.caption.weight)
+            .fontColor(this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
+      .layoutWeight(1)
+      .height(52)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
+      .borderWidth(0)
+      .enabled(this.secondaryActionEnabled())
+      .opacity(this.secondaryActionEnabled() ? 1 : 0.35)
+      .onClick((): void => {
+        if (this.selecting) {
+          this.toggleSelectAll();
+        } else {
+          this.enterSelection();
+        }
+      })
+    }
+    .width('82%')
+    .height(56)
+    .padding({ left: SpaceTokens.xs, right: SpaceTokens.xs })
+    .backgroundColor(ColorTokens.elevated)
+    .borderRadius(RadiusTokens.pill)
+  }
+
   build() {
     HdsNavigation() {
-      Column() {
-      // 三态与列表统一包在 Refresh + Scroll 里：空态 / 错误态也能下拉刷新。
-      // 全屏沉浸壳内列表一律用 Scroll（List 的滚动终点会被底部非安全区钳制）。
-      Refresh({ refreshing: $$this.refreshing, offset: 80, friction: 48 }) {
-        Scroll(this.pageScroller) {
-          Column() {
-            // MINI 标题栏穿底：内容顶部让位（状态栏 + 栏体）
-            GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
-            this.stateArea()
+      Stack() {
+        Refresh({ refreshing: $$this.refreshing, offset: 80, friction: 48 }) {
+          Scroll(this.pageScroller) {
+            Column() {
+              GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
+              this.stateArea()
+            }
+            .width('100%')
+            .constraintSize({ minHeight: '100%' })
+            .justifyContent(this.loading || this.list.length === 0 ? FlexAlign.Center : FlexAlign.Start)
+            .padding({
+              left: SpaceTokens.pageCompact,
+              right: SpaceTokens.pageCompact,
+              bottom: LayoutTokens.floatingBarReserve + this.bottomInset,
+            })
           }
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
           .width('100%')
-          .constraintSize({ minHeight: '100%' })
-          .justifyContent(this.loading || this.list.length === 0 ? FlexAlign.Center : FlexAlign.Start)
-          .padding({
-            left: SpaceTokens.pageCompact,
-            right: SpaceTokens.pageCompact,
-            bottom: SpaceTokens.x2l,
-          })
+          .height('100%')
+          .scrollBar(BarState.Off)
         }
-        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-        .layoutWeight(1)
+        .onRefreshing((): void => { this.refresh(); })
         .width('100%')
-        .scrollBar(BarState.Off)
+        .height('100%')
+
+        Row() {
+          this.bottomBar()
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .position({ left: 0, right: 0, bottom: this.bottomInset })
       }
-      .onRefreshing((): void => { this.refresh(); })
-      .layoutWeight(1)
       .width('100%')
-    }
-    .width('100%')
-    .height('100%')
-      .padding({ bottom: bottomNavInset() })
+      .height('100%')
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)

@@ -51,4 +51,15 @@ router.post('/notifications/read-all', auth, asyncHandler(async (req: AuthReques
   return ok(res, { count }, '全部已读');
 }));
 
+// 批量删除当前用户通知：POST /v1/notifications/delete { ids: number[] }
+router.post('/notifications/delete', auth, asyncHandler(async (req: AuthRequest, res: Response) => {
+  const ids: unknown = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 50 ||
+      ids.some((id: unknown) => typeof id !== 'number' || !Number.isInteger(id) || id <= 0)) {
+    return fail(res, CODE.BAD_REQUEST, '通知 ID 列表无效');
+  }
+  const count = await notificationService.deleteForUser(req.userId!, ids as number[]);
+  return ok(res, { count }, '已删除');
+}));
+
 export default router;

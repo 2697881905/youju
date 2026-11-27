@@ -963,6 +963,19 @@ export async function markAllRead(): Promise<void> {
   await api.post<null>('/v1/notifications/read-all');
 }
 
+export interface DeleteNotificationsResult {
+  count: number;
+}
+
+export interface DeleteNotificationsBody {
+  ids: number[];
+}
+
+export function deleteNotifications(ids: number[]): Promise<DeleteNotificationsResult> {
+  const body: DeleteNotificationsBody = { ids };
+  return api.post<DeleteNotificationsResult>('/v1/notifications/delete', body);
+}
+
 // ===== 上传 =====
 // POST /v1/upload/token → 返回腾讯云 COS 预签名 PUT URL（前端直传）
 export interface UploadSignatureBody {
