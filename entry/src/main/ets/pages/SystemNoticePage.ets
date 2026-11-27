@@ -11,7 +11,7 @@ import { buildPageTransition } from '../utils/styles';
 import { safeShowToast } from '../utils/toast';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions, TitleBarContentOptions } from '@kit.UIDesignKit';
-import { buildPageTitleBarOptions, buildGlassTitleBarStyle, GlassTitleRow, GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
+import { buildPageTitleBarOptions, buildGlassTitleBarStyle, GlassTitleRow, HDS_MINI_BAR_ROW_VP } from '../design/components/HdsGlassBackSurface';
 import { EmptyState } from '../design/components/EmptyState';
 import { Reveal } from '../design/motion/Reveal';
 import { ColorTokens } from '../design/tokens/color';
@@ -21,6 +21,7 @@ import { TypeTokens } from '../design/tokens/type';
 import { RadiusTokens } from '../design/tokens/radius';
 
 const PAGE_SIZE: number = 50;
+const NOTICE_BOTTOM_BAR_WIDTH_VP: number = 176;
 
 @Entry
 @Component
@@ -34,7 +35,7 @@ export struct SystemNoticePage {
   @State deleting: boolean = false;
   @State markingAll: boolean = false;
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
-  @StorageLink('bottomNavInsetVp') bottomInset: number = 0;
+  @StorageLink('bottomBarInsetVp') bottomBarInset: number = 0;
   private pageScroller: Scroller = new Scroller();
 
   private isReportCenterItem(item: NotificationItem): boolean {
@@ -269,7 +270,7 @@ export struct SystemNoticePage {
 
   @Builder
   titleRow(): void {
-    GlassTitleRow({ title: this.titleText(), serif: !this.selecting })
+    GlassTitleRow({ title: this.titleText(), serif: false })
   }
 
   private refresh(): void {
@@ -314,8 +315,8 @@ export struct SystemNoticePage {
           Checkbox()
             .select(item.id !== undefined && this.isSelected(item.id))
             .selectedColor(ColorTokens.brand)
-            .width(22)
-            .height(22)
+            .width(20)
+            .height(20)
             .onChange((value: boolean): void => {
               if (item.id !== undefined) {
                 this.setSelected(item.id, value);
@@ -397,7 +398,7 @@ export struct SystemNoticePage {
       Button({ type: ButtonType.Normal, stateEffect: true }) {
         Column({ space: SpaceTokens.inlineTight }) {
           SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
-            .fontSize(20)
+            .fontSize(24)
             .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
           Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
             .fontSize(TypeTokens.caption.size)
@@ -411,7 +412,7 @@ export struct SystemNoticePage {
         .alignItems(HorizontalAlign.Center)
       }
       .layoutWeight(1)
-      .height(52)
+      .height(56)
       .padding(0)
       .backgroundColor(Color.Transparent)
       .borderWidth(0)
@@ -428,7 +429,7 @@ export struct SystemNoticePage {
       Button({ type: ButtonType.Normal, stateEffect: true }) {
         Column({ space: SpaceTokens.inlineTight }) {
           SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
-            .fontSize(20)
+            .fontSize(24)
             .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
           Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
             .fontSize(TypeTokens.caption.size)
@@ -442,7 +443,7 @@ export struct SystemNoticePage {
         .alignItems(HorizontalAlign.Center)
       }
       .layoutWeight(1)
-      .height(52)
+      .height(56)
       .padding(0)
       .backgroundColor(Color.Transparent)
       .borderWidth(0)
@@ -456,7 +457,7 @@ export struct SystemNoticePage {
         }
       })
     }
-    .width('82%')
+    .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
     .height(56)
     .padding({ left: SpaceTokens.xs, right: SpaceTokens.xs })
     .backgroundColor(ColorTokens.elevated)
@@ -469,16 +470,16 @@ export struct SystemNoticePage {
         Refresh({ refreshing: $$this.refreshing, offset: 80, friction: 48 }) {
           Scroll(this.pageScroller) {
             Column() {
-              GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
               this.stateArea()
             }
             .width('100%')
             .constraintSize({ minHeight: '100%' })
             .justifyContent(this.loading || this.list.length === 0 ? FlexAlign.Center : FlexAlign.Start)
             .padding({
+              top: this.statusBarHeight + HDS_MINI_BAR_ROW_VP,
               left: SpaceTokens.pageCompact,
               right: SpaceTokens.pageCompact,
-              bottom: LayoutTokens.floatingBarReserve + this.bottomInset,
+              bottom: LayoutTokens.floatingBarReserve + SpaceTokens.md + this.bottomBarInset,
             })
           }
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
@@ -495,7 +496,7 @@ export struct SystemNoticePage {
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
-        .position({ left: 0, right: 0, bottom: this.bottomInset })
+        .position({ left: 0, right: 0, bottom: SpaceTokens.md + this.bottomBarInset })
       }
       .width('100%')
       .height('100%')
