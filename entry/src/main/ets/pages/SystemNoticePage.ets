@@ -31,6 +31,7 @@ const NOTICE_BOTTOM_BAR_HEIGHT_VP: number = 56;
 const NOTICE_BAR_SIDE_PADDING_VP: number = 12;
 const NOTICE_ACTION_PRESS_INSET_VP: number = 2;
 const NOTICE_ACTION_ICON_GAP_VP: number = 2;
+const NOTICE_BAR_BLUR_RADIUS_VP: number = 40;
 
 
 @Entry
@@ -495,8 +496,10 @@ export struct SystemNoticePage {
     .padding({ left: NOTICE_BAR_SIDE_PADDING_VP, right: NOTICE_BAR_SIDE_PADDING_VP })
     .margin({ bottom: this.bottomBarInset + SpaceTokens.md })
     .borderRadius(RadiusTokens.pill)
-    // 实色背板、不叠 backgroundBlurStyle：深色下系统 blur 自带近不透明暗罩，会把 backgroundColor
-    // 压回画布色（#F028282C 真机只抬 +4 阶）；信息App基准是稳定 +20 阶实色（2026-11-29 拍板）。
+    // 材质 = 信息App同款高透光系统模糊：backgroundEffect 纯高斯（无暗罩）+ 8% scrim。
+    // backgroundBlurStyle 深色自带近不透明暗罩，会把 scrim 与透光一起压没（#F028282C 实测只 +4 阶）；
+    // 死实色则透光归零，与信息App的活玻璃不一致（2026-11-29 像素剖面实锤：其内部 min0/max76）。
+    .backgroundEffect({ radius: NOTICE_BAR_BLUR_RADIUS_VP })
     .backgroundColor(ColorTokens.noticeBarSurface)
     .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
     .clip(true)
