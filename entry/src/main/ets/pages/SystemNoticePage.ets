@@ -17,11 +17,19 @@ import { Reveal } from '../design/motion/Reveal';
 import { ColorTokens } from '../design/tokens/color';
 import { IconTokens } from '../design/tokens/icon';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
-import { TypeTokens } from '../design/tokens/type';
 import { RadiusTokens } from '../design/tokens/radius';
+import { TypeTokens } from '../design/tokens/type';
+import { GlassBlurStyle } from '../utils/immersiveMaterial';
+
 
 const PAGE_SIZE: number = 50;
-const NOTICE_BOTTOM_BAR_WIDTH_VP: number = 176;
+// 底栏几何 = Dock（BottomTabBar）逐字同款：高 LayoutTokens.tabBarHeight(64)、项 58×50、
+// 图标 IconTokens.tabBar(24)、文字 navLabel。高度直接吃 token，不另立常量——2026-11-28 真机
+// 实测：自立的 86vp 常量比 Dock 高 22vp、图标大 6vp，上下净空 20.7vp（Dock 7vp），胶囊明显偏胖。
+// 材质 = Dock/分段栏官方沉浸玻璃（GlassBlurStyle.Card 双档）；无阴影；边缘亮线=barBorder 1vp。
+// 宽度 174vp 为本页专属（Dock 是满宽）。
+const NOTICE_BOTTOM_BAR_WIDTH_VP: number = 174;
+
 
 @Entry
 @Component
@@ -392,33 +400,28 @@ export struct SystemNoticePage {
     }
   }
 
+  // 底栏 = Dock 栏（BottomTabBar）同款：全宽玻璃条背板配方逐字对齐 + 两颗「图标+文字」动作项均分。
+  // 禁用态=tertiary 灰（可用=primary），onClick 内 guard（Dock 项为裸 Column 无按压底）。
   @Builder
   bottomBar(): void {
     Row() {
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        Column({ space: SpaceTokens.inlineTight }) {
-          SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
-            .fontSize(24)
-            .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
-          Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
-            .fontSize(TypeTokens.caption.size)
-            .fontFamily(TypeTokens.fontFamily)
-            .fontWeight(TypeTokens.caption.weight)
-            .fontColor(this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
+      Column({ space: 3 }) {
+        SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
+          .fontSize(IconTokens.tabBar)
+          .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
+        Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
+          .fontSize(TypeTokens.navLabel.size)
+          .fontFamily(TypeTokens.fontFamily)
+          .fontColor(this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
       }
-      .layoutWeight(1)
-      .height(56)
-      .padding(0)
-      .backgroundColor(Color.Transparent)
-      .borderWidth(0)
-      .enabled(this.primaryActionEnabled())
-      .opacity(this.primaryActionEnabled() ? 1 : 0.35)
+      .width(LayoutTokens.tabBarItemWidth)
+      .height(LayoutTokens.tabBarItemHeight)
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(RadiusTokens.lg)
       .onClick((): void => {
+        if (!this.primaryActionEnabled()) {
+          return;
+        }
         if (this.selecting) {
           this.deleteSelected();
         } else {
@@ -426,30 +429,23 @@ export struct SystemNoticePage {
         }
       })
 
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        Column({ space: SpaceTokens.inlineTight }) {
-          SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
-            .fontSize(24)
-            .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
-          Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
-            .fontSize(TypeTokens.caption.size)
-            .fontFamily(TypeTokens.fontFamily)
-            .fontWeight(TypeTokens.caption.weight)
-            .fontColor(this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
+      Column({ space: 3 }) {
+        SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
+          .fontSize(IconTokens.tabBar)
+          .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
+        Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
+          .fontSize(TypeTokens.navLabel.size)
+          .fontFamily(TypeTokens.fontFamily)
+          .fontColor(this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
       }
-      .layoutWeight(1)
-      .height(56)
-      .padding(0)
-      .backgroundColor(Color.Transparent)
-      .borderWidth(0)
-      .enabled(this.secondaryActionEnabled())
-      .opacity(this.secondaryActionEnabled() ? 1 : 0.35)
+      .width(LayoutTokens.tabBarItemWidth)
+      .height(LayoutTokens.tabBarItemHeight)
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(RadiusTokens.lg)
       .onClick((): void => {
+        if (!this.secondaryActionEnabled()) {
+          return;
+        }
         if (this.selecting) {
           this.toggleSelectAll();
         } else {
@@ -458,65 +454,68 @@ export struct SystemNoticePage {
       })
     }
     .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
-    .height(56)
-    .padding({ left: SpaceTokens.xs, right: SpaceTokens.xs })
-  }
-
-  @Builder
-  noticeBottomOverlay(): void {
-    Stack() {
-      this.bottomBar()
-    }
-    .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
-    .height(56)
-    .backgroundColor(Color.Transparent)
-    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+    .height(LayoutTokens.tabBarHeight)
+    .justifyContent(FlexAlign.SpaceEvenly)
+    .alignItems(VerticalAlign.Center)
+    .margin({ bottom: this.bottomBarInset + SpaceTokens.md })
     .borderRadius(RadiusTokens.pill)
+    .backgroundBlurStyle(GlassBlurStyle.Card)
+    // 信息App口径：无条件高不透明实色底（深色#F028282C≈40灰，比canvas#121212亮22阶）。
+    // 沉浸光感双档(isImmersiveLightSenseSupported→Transparent)在本页是灾难：真机走透明底后
+    // 背板只剩blur，在纯canvas上模糊出≈16-18灰与背景同色，且BACKGROUND档模糊边缘溢出
+    // →轮廓淹没、观感又大又胖（2026-11-28 像素实锤：中心带16.3）。
+    .backgroundColor(ColorTokens.bottomSheetBg)
+    .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
     .clip(true)
   }
 
   build() {
-    HdsNavigation() {
-      Stack() {
-        Refresh({ refreshing: $$this.refreshing, offset: 80, friction: 48 }) {
-          Scroll(this.pageScroller) {
-            Column() {
-              this.stateArea()
+    // Dock 同款通道：全宽玻璃条作为根 Stack 底部子节点（width('100%') 相对 Stack 恒可靠，
+    // 不走 .overlay——overlay wrap 容器下百分比宽度曾退化成内容宽）。
+    Stack({ alignContent: Alignment.Bottom }) {
+      HdsNavigation() {
+        Stack() {
+          Refresh({ refreshing: $$this.refreshing, offset: 80, friction: 48 }) {
+            Scroll(this.pageScroller) {
+              Column() {
+                this.stateArea()
+              }
+              .width('100%')
+              .constraintSize({ minHeight: '100%' })
+              .justifyContent(this.loading || this.list.length === 0 ? FlexAlign.Center : FlexAlign.Start)
+                .padding({
+                  top: this.statusBarHeight + HDS_MINI_BAR_ROW_VP,
+                  left: SpaceTokens.pageCompact,
+                  right: SpaceTokens.pageCompact,
+                  bottom: LayoutTokens.tabBarHeight + SpaceTokens.md + this.bottomBarInset,
+                })
             }
+            .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
             .width('100%')
-            .constraintSize({ minHeight: '100%' })
-            .justifyContent(this.loading || this.list.length === 0 ? FlexAlign.Center : FlexAlign.Start)
-            .padding({
-              top: this.statusBarHeight + HDS_MINI_BAR_ROW_VP,
-              left: SpaceTokens.pageCompact,
-              right: SpaceTokens.pageCompact,
-              bottom: LayoutTokens.floatingBarReserve + SpaceTokens.md + this.bottomBarInset,
-            })
+            .height('100%')
+            .scrollBar(BarState.Off)
           }
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+          .onRefreshing((): void => { this.refresh(); })
           .width('100%')
           .height('100%')
-          .scrollBar(BarState.Off)
         }
-        .onRefreshing((): void => { this.refresh(); })
         .width('100%')
         .height('100%')
       }
+      .mode(NavigationMode.Stack)
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .titleBar(this.titleBarOptions())
+      .bindToScrollable([this.pageScroller])
+      .clip(false)
       .width('100%')
       .height('100%')
+      .backgroundColor(ColorTokens.canvas)
+
+      this.bottomBar()
+
     }
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .titleBar(this.titleBarOptions())
-    .bindToScrollable([this.pageScroller])
-    .clip(false)
     .width('100%')
     .height('100%')
-    .backgroundColor(ColorTokens.canvas)
-    .overlay(this.noticeBottomOverlay(), {
-      align: Alignment.Bottom,
-      offset: { y: -(SpaceTokens.md + this.bottomBarInset) },
-    })
     .transition(buildPageTransition())
   }
 }
