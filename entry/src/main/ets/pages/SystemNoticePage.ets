@@ -23,12 +23,15 @@ import { GlassBlurStyle } from '../utils/immersiveMaterial';
 
 
 const PAGE_SIZE: number = 50;
-// 底栏几何 = Dock（BottomTabBar）逐字同款：高 LayoutTokens.tabBarHeight(64)、项 58×50、
-// 图标 IconTokens.tabBar(24)、文字 navLabel。高度直接吃 token，不另立常量——2026-11-28 真机
-// 实测：自立的 86vp 常量比 Dock 高 22vp、图标大 6vp，上下净空 20.7vp（Dock 7vp），胶囊明显偏胖。
-// 材质 = Dock/分段栏官方沉浸玻璃（GlassBlurStyle.Card 双档）；无阴影；边缘亮线=barBorder 1vp。
-// 宽度 174vp 为本页专属（Dock 是满宽）。
-const NOTICE_BOTTOM_BAR_WIDTH_VP: number = 174;
+// 底栏几何 = 系统「信息」App 通知页底栏真机实测（2026-11-29 dumpLayout，逐层）：
+// 背板 176×56、侧 padding 12、两颗 Button 等宽铺满零间隙、内层按压面内缩 2、图标 24、图标-文字间距 2。
+// 这些值在系统件里没有共享 token（HdsActionBar 是纯图标栏、无文字 label，信息 App 也未用它），
+// 故本页自立常量并钉住实测出处；改任一项前先复量信息 App。
+const NOTICE_BOTTOM_BAR_WIDTH_VP: number = 176;
+const NOTICE_BOTTOM_BAR_HEIGHT_VP: number = 56;
+const NOTICE_BAR_SIDE_PADDING_VP: number = 12;
+const NOTICE_ACTION_PRESS_INSET_VP: number = 2;
+const NOTICE_ACTION_ICON_GAP_VP: number = 2;
 
 
 @Entry
@@ -400,63 +403,97 @@ export struct SystemNoticePage {
     }
   }
 
-  // 底栏 = Dock 栏（BottomTabBar）同款：全宽玻璃条背板配方逐字对齐 + 两颗「图标+文字」动作项均分。
-  // 禁用态=tertiary 灰（可用=primary），onClick 内 guard（Dock 项为裸 Column 无按压底）。
+  // 底栏 = 系统「信息」App 通知页底栏真机逐层复刻（2026-11-29 dumpLayout）：
+  // 背板 Row 176×56 + 侧 padding 12；两颗官方 Button 等宽铺满内宽、零间隙；
+  // 外层 Button 满背板高、stateEffect 关，承载点击与可访问性文本；
+  // 内层 Button 靠外层 padding 内缩 2vp、stateEffect 开，作按压态面；
+  // 内容 Column = 图标 24 + 间距 2 + navLabel。禁用态 = enabled(false) + tertiary 灰。
   @Builder
   bottomBar(): void {
     Row() {
-      Column({ space: 3 }) {
-        SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
-          .fontSize(IconTokens.tabBar)
-          .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
-        Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
-          .fontSize(TypeTokens.navLabel.size)
-          .fontFamily(TypeTokens.fontFamily)
-          .fontColor(this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
+      Button({ type: ButtonType.Normal, stateEffect: false }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Column({ space: NOTICE_ACTION_ICON_GAP_VP }) {
+            SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
+              .fontSize(IconTokens.tabBar)
+              .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
+            Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
+              .fontSize(TypeTokens.navLabel.size)
+              .fontFamily(TypeTokens.fontFamily)
+              .fontColor(this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .borderWidth(0)
+        .borderRadius(RadiusTokens.lg)
+        // onClick 挂在接收触摸的内层 Button：内层是系统件、自带点按识别器，
+        // 挂外层要依赖点击向外传递，不稳妥。
+        .enabled(this.primaryActionEnabled())
+        .onClick((): void => {
+          if (this.selecting) {
+            this.deleteSelected();
+          } else {
+            this.onMarkAllPressed();
+          }
+        })
       }
-      .width(LayoutTokens.tabBarItemWidth)
-      .height(LayoutTokens.tabBarItemHeight)
-      .justifyContent(FlexAlign.Center)
-      .borderRadius(RadiusTokens.lg)
-      .onClick((): void => {
-        if (!this.primaryActionEnabled()) {
-          return;
-        }
-        if (this.selecting) {
-          this.deleteSelected();
-        } else {
-          this.onMarkAllPressed();
-        }
-      })
+      .layoutWeight(1)
+      .height('100%')
+      .padding(NOTICE_ACTION_PRESS_INSET_VP)
+      .backgroundColor(Color.Transparent)
+      .borderWidth(0)
+      .enabled(this.primaryActionEnabled())
+      .accessibilityText(this.selecting ? '删除' : '全部已读')
 
-      Column({ space: 3 }) {
-        SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
-          .fontSize(IconTokens.tabBar)
-          .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
-        Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
-          .fontSize(TypeTokens.navLabel.size)
-          .fontFamily(TypeTokens.fontFamily)
-          .fontColor(this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
+      Button({ type: ButtonType.Normal, stateEffect: false }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Column({ space: NOTICE_ACTION_ICON_GAP_VP }) {
+            SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
+              .fontSize(IconTokens.tabBar)
+              .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
+            Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
+              .fontSize(TypeTokens.navLabel.size)
+              .fontFamily(TypeTokens.fontFamily)
+              .fontColor(this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .borderWidth(0)
+        .borderRadius(RadiusTokens.lg)
+        .enabled(this.secondaryActionEnabled())
+        .onClick((): void => {
+          if (this.selecting) {
+            this.toggleSelectAll();
+          } else {
+            this.enterSelection();
+          }
+        })
       }
-      .width(LayoutTokens.tabBarItemWidth)
-      .height(LayoutTokens.tabBarItemHeight)
-      .justifyContent(FlexAlign.Center)
-      .borderRadius(RadiusTokens.lg)
-      .onClick((): void => {
-        if (!this.secondaryActionEnabled()) {
-          return;
-        }
-        if (this.selecting) {
-          this.toggleSelectAll();
-        } else {
-          this.enterSelection();
-        }
-      })
+      .layoutWeight(1)
+      .height('100%')
+      .padding(NOTICE_ACTION_PRESS_INSET_VP)
+      .backgroundColor(Color.Transparent)
+      .borderWidth(0)
+      .enabled(this.secondaryActionEnabled())
+      .accessibilityText(this.selecting ? '全选' : '删除')
     }
     .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
-    .height(LayoutTokens.tabBarHeight)
-    .justifyContent(FlexAlign.SpaceEvenly)
-    .alignItems(VerticalAlign.Center)
+    .height(NOTICE_BOTTOM_BAR_HEIGHT_VP)
+    .padding({ left: NOTICE_BAR_SIDE_PADDING_VP, right: NOTICE_BAR_SIDE_PADDING_VP })
     .margin({ bottom: this.bottomBarInset + SpaceTokens.md })
     .borderRadius(RadiusTokens.pill)
     .backgroundBlurStyle(GlassBlurStyle.Card)
@@ -487,7 +524,7 @@ export struct SystemNoticePage {
                   top: this.statusBarHeight + HDS_MINI_BAR_ROW_VP,
                   left: SpaceTokens.pageCompact,
                   right: SpaceTokens.pageCompact,
-                  bottom: LayoutTokens.tabBarHeight + SpaceTokens.md + this.bottomBarInset,
+                  bottom: NOTICE_BOTTOM_BAR_HEIGHT_VP + SpaceTokens.md + this.bottomBarInset,
                 })
             }
             .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
