@@ -90,6 +90,14 @@ export class ColorTokens {
   static readonly segmentBorder: ResourceColor = $r('app.color.glass_segment_border');
   static readonly barSurface: ResourceColor = $r('app.color.bar_surface');
   static readonly barBorder: ResourceColor = $r('app.color.bar_border');
+  // 底部悬浮操作栏背板（2026-11-28 信息App基准）：浅色保持白玻璃档；深色 94% #141414——
+  // 低不透明磨砂会让列表白字透出背板（真机峰值255实锤），信息App同区域纯黑0=高不透明实色板。
+  static readonly bottomSheetBg: ResourceColor = $r('app.color.glass_bottom_sheet_bg');
+  // 系统通知底栏背板（2026-11-29 信息App基准 +20 阶）：实色、不叠 backgroundBlurStyle——
+  // 深色下系统 blur 自带近不透明暗罩，会把任何 backgroundColor 压回画布色（真机实测 #F028282C
+  // 只抬 +4 阶），单改色值到不了 +20。深色 #262626 = ds_canvas #121212 + 20，与信息App黑底+20同档；
+  // 浅色沿用原白玻璃档的实色等价 #EFEFF2。不复用 bottomSheetBg：那是半模态托盘的职责。
+  static readonly noticeBarSurface: ResourceColor = $r('app.color.notice_bar_surface');
   static readonly barShadow: ResourceColor = $r('app.color.bar_shadow');
   static readonly barSelectionSurface: ResourceColor = $r('app.color.bar_selection_surface');
   static readonly barSelectionBorder: ResourceColor = $r('app.color.bar_selection_border');

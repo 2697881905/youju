@@ -137,6 +137,14 @@
       "value": "#30FFFFFF"
     },
     {
+      "name": "glass_bottom_sheet_bg",
+      "value": "#F028282C"
+    },
+    {
+      "name": "notice_bar_surface",
+      "value": "#262626"
+    },
+    {
       "name": "ds_text_primary",
       "value": "#F2F2F4"
     },

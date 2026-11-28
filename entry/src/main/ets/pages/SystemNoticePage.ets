@@ -19,7 +19,6 @@ import { IconTokens } from '../design/tokens/icon';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { RadiusTokens } from '../design/tokens/radius';
 import { TypeTokens } from '../design/tokens/type';
-import { GlassBlurStyle } from '../utils/immersiveMaterial';
 
 
 const PAGE_SIZE: number = 50;
@@ -496,12 +495,9 @@ export struct SystemNoticePage {
     .padding({ left: NOTICE_BAR_SIDE_PADDING_VP, right: NOTICE_BAR_SIDE_PADDING_VP })
     .margin({ bottom: this.bottomBarInset + SpaceTokens.md })
     .borderRadius(RadiusTokens.pill)
-    .backgroundBlurStyle(GlassBlurStyle.Card)
-    // 信息App口径：无条件高不透明实色底（深色#F028282C≈40灰，比canvas#121212亮22阶）。
-    // 沉浸光感双档(isImmersiveLightSenseSupported→Transparent)在本页是灾难：真机走透明底后
-    // 背板只剩blur，在纯canvas上模糊出≈16-18灰与背景同色，且BACKGROUND档模糊边缘溢出
-    // →轮廓淹没、观感又大又胖（2026-11-28 像素实锤：中心带16.3）。
-    .backgroundColor(ColorTokens.bottomSheetBg)
+    // 实色背板、不叠 backgroundBlurStyle：深色下系统 blur 自带近不透明暗罩，会把 backgroundColor
+    // 压回画布色（#F028282C 真机只抬 +4 阶）；信息App基准是稳定 +20 阶实色（2026-11-29 拍板）。
+    .backgroundColor(ColorTokens.noticeBarSurface)
     .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
     .clip(true)
   }
