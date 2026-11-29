@@ -75,6 +75,9 @@ const SORT_KEYS: SortKey[] = ['hot', 'latest', 'recommend'];
 // （segmentBarShadowRoom 配平值——系统材质环境投影需要衰减空间，净空不足会被
 // bottomBuilder 行裁成硬边）。
 const HOME_TAB_ROW_HEIGHT: number = LayoutTokens.segmentedHeight + LayoutTokens.segmentBarTopRoom + LayoutTokens.segmentBarShadowRoom;
+// 内容区从 HDS 标题栏下方起算（Pocket 2 真机实测顶部让位 168vp）：状态页在内容区内
+// 居中会比物理屏幕中心低半段让位。推荐/关注空态统一上移，中心对齐屏幕中央（同消息页空态）。
+const HOME_EMPTY_CENTER_LIFT_VP: number = 84;
 // 滚动模糊生效区间终点（vp）：0 → 32 线性到位（原 64 偏慢，按用户裁定调小一档；验证页定稿值为 64）
 const HOME_FEED_BLUR_END_VP: number = 32;
 // 标语收合滚动阈值（vp）：信息流滚过该高度后收起「真实经验，有据可循」。dynamicHideTitleBar
@@ -753,6 +756,7 @@ export struct HomeTab {
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+        .offset({ y: -HOME_EMPTY_CENTER_LIFT_VP })
       } else if (this.pagePostsOf(seg).length === 0 && seg !== this.feedIndex) {
         // 相邻页缓存为空：加载态（当前页的加载/空态在下方分支处理）
         Column() {
@@ -761,6 +765,7 @@ export struct HomeTab {
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+        .offset({ y: -HOME_EMPTY_CENTER_LIFT_VP })
       } else if (this.pagePostsOf(seg).length === 0 && this.loading) {
         Column() {
           LoadingProgress().width(IconTokens.empty).height(IconTokens.empty)
@@ -775,6 +780,7 @@ export struct HomeTab {
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+        .offset({ y: -HOME_EMPTY_CENTER_LIFT_VP })
       } else if (this.pagePostsOf(seg).length === 0) {
         Column() {
           if (this.error) {
@@ -842,6 +848,7 @@ export struct HomeTab {
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+        .offset({ y: -HOME_EMPTY_CENTER_LIFT_VP })
       } else {
         if (seg === 2) {
           // 每日一帖禁用下拉刷新：10 帖为固定编辑部精选，下拉无意义；
