@@ -177,6 +177,45 @@ describe('POST /v1/ai/polish-draft', () => {
     expect(res.status).toBe(400);
     expect(res.json.message).toContain('安全检查');
   });
+
+  // 2026-11-29 实测回归：原文只说「超出官方标称」，模型润色时自作主张补了「约 1.2 小时」。
+  // 编造数字对「可核验」社区是硬伤，必须拦；mock 恒返回同一段，等价于「重试一次仍然编」。
+  it('润色编造原文没有的数字 → 503 且提示具体数字', async () => {
+    mockChatContent('{"title":"续航实测","content":"这三周亮屏平均 8.4 小时，续航比官方标称多出约 1.2 小时；20W 充电偏慢，出门得带充电宝，取舍明显。"}');
+    const res = await req('POST', '/v1/ai/polish-draft', { title: 't', content: LONG_BODY, maxContent: 5000 }, authHeader());
+    expect(res.status).toBe(503);
+    expect(res.json.message).toContain('1.2');
+    expect(res.json.message).toContain('原文没有的数字');
+  });
+
+  it('中文数字可与阿拉伯数字互通：原文「三周」写成「3 周」不算编造', async () => {
+    mockChatContent('{"title":"三周实测","content":"连续 3 周记录亮屏：平均 8.4 小时，高于官方标称。20W 充电回血慢，出门要带充电宝，取舍明显。"}');
+    const res = await req('POST', '/v1/ai/polish-draft', { title: 't', content: LONG_BODY, maxContent: 5000 }, authHeader());
+    expect(res.status).toBe(200);
+    expect(res.json.data.content).toContain('3 周');
+  });
+});
+
+describe('上游故障留痕', () => {
+  // 402/401/429 在用户侧都归一化成同一句「AI 服务暂时不可用」，若不落日志就完全不可观测
+  // （2026-11-29：DeepSeek 余额耗尽藏了两天）。
+  it('上游 402 → 用户侧 503，同时把状态码与上游片段打进日志', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation((): void => {});
+    (globalThis as any).fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 402,
+      text: async () => '{"error":{"message":"Insufficient Balance"}}',
+    });
+    const res = await req('POST', '/v1/ai/polish-draft', {
+      title: 't',
+      content: '这几周一直在用这台设备，优点是续航稳，缺点是充电慢，取舍很明显。',
+    }, authHeader());
+    expect(res.status).toBe(503);
+    const logged: string = spy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('402');
+    expect(logged).toContain('Insufficient Balance');
+    spy.mockRestore();
+  });
 });
 
 describe('POST /v1/ai/structure-draft', () => {

@@ -134,6 +134,22 @@ interface AiChatMessage {
   content: string;
 }
 
+// —— 上游失败留痕（2026-11-29）——
+// 业务侧把所有上游异常都归一化成同一句「AI 服务暂时不可用」，这对用户是对的，对运维是灾难：
+// 402（余额耗尽）藏了两天没人发现，因为容器日志里一行痕迹都没有。
+// 这里只记状态码 + 上游返回片段（截 200 字），不记 prompt、不记 key。
+async function logUpstreamFailure(reason: string, resp?: Response): Promise<void> {
+  let detail: string = '';
+  if (resp !== undefined) {
+    try {
+      detail = (await resp.text()).slice(0, 200);
+    } catch {
+      detail = '';
+    }
+  }
+  console.error('[ai] 上游调用失败：' + reason + (detail.length > 0 ? ' | ' + detail : ''));
+}
+
 async function chatJson(system: string, user: string, maxTokens: number = 800, temperature: number = 0.3): Promise<string> {
   if (!aiEnabled()) {
     throw new AiUnavailableError();
@@ -152,6 +168,8 @@ async function chatJson(system: string, user: string, maxTokens: number = 800, t
       signal: controller.signal,
     });
     if (!resp.ok) {
+      // 402 欠费 / 401 key 失效 / 429 限流 → 统一 503 给用户，但状态码必须落日志
+      await logUpstreamFailure('HTTP ' + String(resp.status), resp);
       throw new AiUnavailableError();
     }
     const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -164,7 +182,13 @@ async function chatJson(system: string, user: string, maxTokens: number = 800, t
     if (e instanceof AiUnavailableError) {
       throw e;
     }
-    // 超时 / 网络 / JSON 解析失败统一降级为「AI 暂不可用」，不向外泄露上游细节
+    // 超时 / 网络 / JSON 解析失败同样留痕：AbortError 要能看出是哪个超时阈值触发的
+    const name: string = e instanceof Error ? e.name : 'unknown';
+    const detail: string = e instanceof Error ? e.message : String(e);
+    await logUpstreamFailure(name === 'AbortError'
+      ? '超时（' + String(env.ai.timeoutMs) + 'ms 无响应）'
+      : name + ': ' + detail.slice(0, 120));
+    // 统一降级为「AI 暂不可用」，不向外泄露上游细节
     throw new AiUnavailableError();
   } finally {
     clearTimeout(timer);
@@ -325,6 +349,106 @@ function normalizeSame(a: string, b: string): boolean {
   return strip(a) === strip(b) && strip(a).length > 0;
 }
 
+// —— 数字白名单（2026-11-29）——
+// 「不改变任何事实、数字」是润色铁律，但模型的默认行为就是顺手补个具体值让句子更可信：
+// 原文「续航超出官方标称」→ 实测输出「多出约 1.2 小时」。这不是润色，是编造，砸「可核验」招牌。
+// 口径：输出里每个阿拉伯数字，都必须在「原文数字集合」里出现过；
+// 原文的中文数字（三天 / 两百 / 十三）先归一化成阿拉伯再入集合，避免「三天 → 3 天」被误杀。
+// 只查数字、不查全文相似度：换个说法是润色的本职，编一个数才是事故。
+function cnDigit(ch: string): number {
+  if (ch === '零' || ch === '〇') return 0;
+  if (ch === '一') return 1;
+  if (ch === '两' || ch === '二') return 2;
+  if (ch === '三') return 3;
+  if (ch === '四') return 4;
+  if (ch === '五') return 5;
+  if (ch === '六') return 6;
+  if (ch === '七') return 7;
+  if (ch === '八') return 8;
+  if (ch === '九') return 9;
+  return -1;
+}
+
+function cnUnit(ch: string): number {
+  if (ch === '十') return 10;
+  if (ch === '百') return 100;
+  if (ch === '千') return 1000;
+  if (ch === '万') return 10000;
+  return 0;
+}
+
+// 中文数字 → 阿拉伯。只覆盖常规写法（十三 / 二十 / 两百 / 三千五按字面 3005，口语的 3500 不追）。
+// 换算偏差只会让白名单偏松或偏紧，而这里只用于「是否出现过」的比对，够用。
+function cnToArabic(cn: string): number {
+  let total: number = 0;
+  let section: number = 0;
+  let digit: number = -1;
+  for (let i: number = 0; i < cn.length; i += 1) {
+    const ch: string = cn.charAt(i);
+    const d: number = cnDigit(ch);
+    if (d >= 0) {
+      digit = d;
+      continue;
+    }
+    const u: number = cnUnit(ch);
+    if (u === 0) continue;
+    if (u === 10000) {
+      section += digit >= 0 ? digit : 0;
+      total += (section === 0 ? 1 : section) * 10000;
+      section = 0;
+      digit = -1;
+      continue;
+    }
+    // 「十二」的十 = 1×10：前面没写数字时按 1 计
+    section += (digit >= 0 ? digit : 1) * u;
+    digit = -1;
+  }
+  section += digit >= 0 ? digit : 0;
+  return total + section;
+}
+
+function normNum(s: string): string {
+  if (s.indexOf('.') < 0) return s;
+  const t: string = s.replace(/0+$/, '').replace(/\.$/, '');
+  return t.length > 0 ? t : '0';
+}
+
+// 原文允许出现的数字集合：阿拉伯数字 + 中文数字归一化结果
+function collectNumbers(text: string): Set<string> {
+  const out: Set<string> = new Set<string>();
+  const merged: string = text.replace(/(\d),(\d{3})/g, '$1$2');
+  const arabic = /\d+(?:\.\d+)?/g;
+  let m: RegExpExecArray | null = arabic.exec(merged);
+  while (m !== null) {
+    out.add(normNum(m[0]));
+    m = arabic.exec(merged);
+  }
+  const chinese = /[零〇一二两三四五六七八九十百千万]+/g;
+  m = chinese.exec(merged);
+  while (m !== null) {
+    out.add(String(cnToArabic(m[0])));
+    m = chinese.exec(merged);
+  }
+  return out;
+}
+
+// 返回输出里「原文没有」的数字（最多 3 个，用于错误提示）。空数组 = 干净。
+function fabricatedNumbers(source: string, output: string): string[] {
+  const allowed: Set<string> = collectNumbers(source);
+  const out: string[] = [];
+  const merged: string = output.replace(/(\d),(\d{3})/g, '$1$2');
+  const re = /\d+(?:\.\d+)?/g;
+  let m: RegExpExecArray | null = re.exec(merged);
+  while (m !== null) {
+    const n: string = normNum(m[0]);
+    if (!allowed.has(n) && out.indexOf(n) < 0) {
+      out.push(n);
+    }
+    m = re.exec(merged);
+  }
+  return out.slice(0, 3);
+}
+
 export async function polishDraft(
   userId: number,
   title: string,
@@ -346,7 +470,7 @@ export async function polishDraft(
     '改后：一口锅三天用下来，值不值看三点：导热快、好清洗、价格不虚高。这台都占了。',
     '交付标准：润色稿与原稿并排放，读者应一眼看出被重新写过。',
     '铁律：',
-    '1. 不改变任何事实、数字、体验或结论，禁止新增、推测、夸大；',
+    '1. 不改变任何事实、数字、体验或结论，禁止新增、推测、夸大；原文里没出现过的具体数字（时长、数量、金额、百分比）一律不许写，宁可模糊表述；',
     '2. 禁止生成任何出处、来源、证据——证据只能由作者本人提供；',
     '3. 不堆砌感叹号与夸张词，不写套话；标题不超过 24 个字；',
     '4. 润色后的正文不超过 ' + cap + ' 个字。',
@@ -356,16 +480,24 @@ export async function polishDraft(
     + '\n当前标题：' + (asText(title).length > 0 ? asText(title) : '（无）')
     + '\n正文：' + body.slice(0, 4000);
 
-  // 两次机会：0.7 温度仍原样返回，则 0.9 再试；依旧原样则如实告知（不硬造差异）
+  // 两轮机会，但退路不同：原样返回 → 0.9 逼它真改；编造数字 → 0.3 让它收着写。
+  // 两轮都不合格就如实拒绝——不硬造差异，也绝不放过编出来的数字。
   let raw: Record<string, unknown> = extractJson(await chatJson(system, user, POLISH_MAX_TOKENS, 0.7));
-  if (normalizeSame(asText(raw.content), body)) {
-    raw = extractJson(await chatJson(system, user, POLISH_MAX_TOKENS, 0.9));
-    if (normalizeSame(asText(raw.content), body)) {
-      throw new AiUnavailableError('这篇正文已经写得很干净，AI 没找到值得润色的地方');
-    }
+  let drafted: string = asText(raw.content);
+  const sameText: boolean = normalizeSame(drafted, body);
+  if (sameText || fabricatedNumbers(body, drafted).length > 0) {
+    raw = extractJson(await chatJson(system, user, POLISH_MAX_TOKENS, sameText ? 0.9 : 0.3));
+    drafted = asText(raw.content);
+  }
+  if (normalizeSame(drafted, body)) {
+    throw new AiUnavailableError('这篇正文已经写得很干净，AI 没找到值得润色的地方');
+  }
+  const invented: string[] = fabricatedNumbers(body, drafted);
+  if (invented.length > 0) {
+    throw new AiUnavailableError('AI 润色引入了原文没有的数字（' + invented.join('、') + '），请手动修改');
   }
   const polishedTitle: string = clampText(raw.title, LIMIT_TITLE);
-  const polishedContent: string = clampText(raw.content, cap);
+  const polishedContent: string = clampText(drafted, cap);
   if (polishedTitle.length === 0 || polishedContent.length === 0) {
     throw new AiUnavailableError();
   }
