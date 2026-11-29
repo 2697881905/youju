@@ -1,4 +1,4 @@
-// 结构化审稿弹层（2026-11-07 发布流改版的核心）：发布页点「发布」→ 全屏 bindContentCover 挂载。
+// 结构化审稿弹层（2026-11-07 发布流改版的核心）：发布页点「发布」→ 全屏 bindSheet 挂载。
 // 三态：loading（AI 拆块中）→ ready（块折叠单行卡，点开微调/排序/删块）→ 确认即发布；
 // AI 失败或不可用 → empty 态（选骨架或手动加块），发布永不被 AI 卡死。
 // 编辑页手填过块时直接进 ready 展示现有块，不重调 AI、不覆盖手填内容。
@@ -71,7 +71,7 @@ export struct StructuredReviewSheet {
   // 发布页已手填的结构化文档：非空时直接进 ready，不重调 AI
   @Prop initialDocument: StructuredDocument = emptyStructuredDocument();
   @Prop aiAvailable: boolean = false;
-  // 每次打开弹层自增：bindContentCover 可能复用组件实例（不重新 aboutToAppear），
+  // 每次打开弹层自增：全屏 bindSheet 可能复用组件实例（不重新 aboutToAppear），
   // 靠 key 变化强制重新初始化，保证「改完正文再点发布」拿到的是最新拆块结果。
   @Prop @Watch('onResetKeyChanged') resetKey: number = 0;
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;

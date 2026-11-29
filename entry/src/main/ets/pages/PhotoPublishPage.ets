@@ -14,6 +14,7 @@ import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { MotionCurves } from '../design/tokens/motion';
 import { PublishDraft } from '../utils/publishDraft';
 import { removePostDraft } from '../utils/postDraftStore';
 import { getUserId } from '../utils/auth';
@@ -606,6 +607,15 @@ struct PhotoPublishPage {
       }
       .width('100%')
       .padding({ top: this.statusBarHeight })
+
+      // AI 优化预览 / 结构化审稿覆盖层：页面内 Stack 子节点承载，不经系统弹层基座
+      // （H7 真机对 bindContentCover 与大高度 bindSheet 均存在打开即回滚的兼容缺陷）
+      if (this.aiSheetShown) {
+        this.aiPolishSheet()
+      }
+      if (this.reviewSheetShown) {
+        this.reviewSheet()
+      }
     }
     .width('100%')
     .height('100%')
@@ -623,43 +633,60 @@ struct PhotoPublishPage {
       maskColor: '#33000000',
       onDisappear: (): void => { this.showTagPanel = false; },
     })
-    // AI 优化预览：全屏内容覆盖层，应用/取消都由弹层内按钮驱动
-    .bindContentCover(this.aiSheetShown, this.aiPolishSheet(), {
-      modalTransition: ModalTransition.DEFAULT,
-      onDisappear: (): void => { this.aiSheetShown = false; },
-    })
-    // 结构化审稿：点发布弹出（AI 拆块 → 逐块确认 → 确认即发布）
-    .bindContentCover(this.reviewSheetShown, this.reviewSheet(), {
-      modalTransition: ModalTransition.DEFAULT,
-      onDisappear: (): void => { this.reviewSheetShown = false; },
-    })
   }
 
-  // 结构化审稿弹层：revision 递增驱动内部重新初始化（复用实例时 aboutToAppear 不会再跑）
+  // 结构化审稿覆盖层：if 条件挂载，每次打开都是全新实例（aboutToAppear 必跑），resetKey 仅作兼容保留。
+  // 宿主 Column 全屏铺 canvas 底色；转场用 TransitionEffect 上滑+淡入（工程真机已验证的动效通道）。
   @Builder
   reviewSheet(): void {
-    StructuredReviewSheet({
-      genre: this.genre,
-      contentText: this.content,
-      initialDocument: this.structuredDocument,
-      aiAvailable: this.aiEnabled,
-      resetKey: this.reviewSheetRevision,
-      onConfirm: (document: StructuredDocument, genre: string): void => { this.confirmPublish(document, genre); },
-      onClose: (): void => { this.reviewSheetShown = false; },
-    })
+    Column() {
+      StructuredReviewSheet({
+        genre: this.genre,
+        contentText: this.content,
+        initialDocument: this.structuredDocument,
+        aiAvailable: this.aiEnabled,
+        resetKey: this.reviewSheetRevision,
+        onConfirm: (document: StructuredDocument, genre: string): void => { this.confirmPublish(document, genre); },
+        onClose: (): void => { this.reviewSheetShown = false; },
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(ColorTokens.canvas)
+    .transition(TransitionEffect.OPACITY
+      .animation({ curve: MotionCurves.springSettle })
+      .combine(TransitionEffect.translate({ y: 96 })))
   }
 
-  // AI 优化新旧对照弹层：确认后回填标题与说明
+  // AI 优化新旧对照覆盖层：确认后回填标题与说明（宿主与转场说明见 reviewSheet）
   @Builder
   aiPolishSheet(): void {
-    AiPolishPreviewSheet({
-      oldTitle: this.aiOldTitle,
-      newTitle: this.aiNewTitle,
-      oldContent: this.aiOldContent,
-      newContent: this.aiNewContent,
-      onApply: (applyTitle: boolean, applyContent: boolean): void => { this.applyAiPolish(applyTitle, applyContent); },
-      onClose: (): void => { this.aiSheetShown = false; },
-    })
+    Column() {
+      AiPolishPreviewSheet({
+        oldTitle: this.aiOldTitle,
+        newTitle: this.aiNewTitle,
+        oldContent: this.aiOldContent,
+        newContent: this.aiNewContent,
+        onApply: (applyTitle: boolean, applyContent: boolean): void => { this.applyAiPolish(applyTitle, applyContent); },
+        onClose: (): void => { this.aiSheetShown = false; },
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(ColorTokens.canvas)
+    .transition(TransitionEffect.OPACITY
+      .animation({ curve: MotionCurves.springSettle })
+      .combine(TransitionEffect.translate({ y: 96 })))
+  }
+
+  // 覆盖层打开时消费系统返回键：先关覆盖层，不退出页面（对齐原模态的返回语义）
+  onBackPress(): boolean {
+    if (this.aiSheetShown || this.reviewSheetShown) {
+      this.aiSheetShown = false;
+      this.reviewSheetShown = false;
+      return true;
+    }
+    return false;
   }
 
   // 选择圈子弹层内容：按分类多选标签（最多 MAX_SELECTED_TAGS 个）

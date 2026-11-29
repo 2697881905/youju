@@ -3,7 +3,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 
-// AI 联合优化（标题 + 正文）的新旧对照预览：由发布页以全屏 bindContentCover 挂载。
+// AI 联合优化（标题 + 正文）的新旧对照预览：由发布页以全屏 bindSheet 挂载。
 // 只有作者点「应用优化」才回填输入框；取消 / 侧滑返回原稿不动。
 // 对照排法：原稿 subtle 底 + 次要字，优化后 elevated 底 + 主文字 + ✦ 标记，全部走 design tokens 随主题翻。
 @Component
