@@ -104,3 +104,6 @@ scripts/_sync_scan_*.py
 .tmp-ui/
 *.bak-2026*
 .temp_ui_dump/
+
+# 调试快照目录（截图 + dumpLayout，不入库）
+.tmp/

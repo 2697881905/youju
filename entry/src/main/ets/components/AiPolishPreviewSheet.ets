@@ -145,7 +145,7 @@ export struct AiPolishPreviewSheet {
         .fontWeight(TypeTokens.headline.weight)
         .fontColor(ColorTokens.onBrand)
         .backgroundColor(ColorTokens.brandSolid)
-        .borderRadius(RadiusTokens.md)
+        .borderRadius(RadiusTokens.pill)
         .opacity(this.applyTitle || this.applyContent ? 1 : 0.4)
         .enabled(this.applyTitle || this.applyContent)
         .onClick((): void => { this.onApply(this.applyTitle, this.applyContent); })

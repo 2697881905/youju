@@ -103,9 +103,11 @@ export struct ProfileShareSheet {
     .padding({ bottom: SpaceTokens.md })
   }
 
-  // 横向分享按钮：圆形浅底图标 + 下方文字（与 ShareSheet 同款尺寸）
+  // 横向分享按钮：圆形浅底图标 + 下方文字（与 ShareSheet 同款尺寸）。
+  // useSymbol=true 走 SymbolGlyph 通道（sys.symbol 资源不能塞 Image，会渲成黑图/空白）；
+  // 品牌图标（微信）与 media SVG（链接）仍走 Image 通道。
   @Builder
-  shareActionButton(label: string, iconName: string, action: () => void) {
+  shareActionButton(label: string, iconName: string, action: () => void, useSymbol: boolean) {
     Pressable({
       visualHeight: 64,
       touchTargetHeight: 64,
@@ -115,9 +117,15 @@ export struct ProfileShareSheet {
     }) {
       Column({ space: SpaceTokens.xs }) {
         Column() {
-          Image(resolveActionIcon(iconName))
-            .width(24).height(24)
-            .fillColor(ColorTokens.icon)
+          if (useSymbol) {
+            SymbolGlyph(resolveActionIcon(iconName))
+              .fontSize(24)
+              .fontColor([ColorTokens.icon])
+          } else {
+            Image(resolveActionIcon(iconName))
+              .width(24).height(24)
+              .fillColor(ColorTokens.icon)
+          }
         }
         .width(48).height(48)
         .backgroundColor(ColorTokens.sunken)
@@ -175,9 +183,9 @@ export struct ProfileShareSheet {
         this.divider()
 
         Row({ space: SpaceTokens.sm }) {
-          this.shareActionButton('微信 / 更多', 'shareWechat', this.onSystemShare)
-          this.shareActionButton('复制链接', 'shareLink', this.onCopyLink)
-          this.shareActionButton('复制文案', 'book', this.onCopyCardText)
+          this.shareActionButton('微信 / 更多', 'shareWechat', this.onSystemShare, false)
+          this.shareActionButton('复制链接', 'shareLink', this.onCopyLink, false)
+          this.shareActionButton('复制文案', 'copyText', this.onCopyCardText, true)
         }
         .width('100%')
         .justifyContent(FlexAlign.SpaceBetween)
