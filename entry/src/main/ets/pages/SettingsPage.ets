@@ -12,6 +12,8 @@ import { GroupCardStyle } from '../utils/groupCardStyle';
 import { APP_VERSION_NAME } from '../utils/buildMode';
 import { resolveSettingsIcon } from '../utils/settingsIcons';
 import { window } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { openAppGalleryDetail } from '../utils/storeRating';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
 import {
@@ -163,6 +165,21 @@ export struct SettingsPage {
         }
       } },
     });
+  }
+
+  // 给应用评分：拉起应用市场「有据」详情页；华为未开放直接写评价的公开接口，
+  // 落详情页后由用户自行点「写评价」。跳转失败降级为手动搜索提示，不阻断页面。
+  private async onRateClick(): Promise<void> {
+    const ctx = this.getUIContext().getHostContext();
+    if (!ctx) {
+      safeShowToast(this.getUIContext(), { message: '请在应用市场搜索「有据」后进行评分' });
+      return;
+    }
+    try {
+      await openAppGalleryDetail(ctx as common.UIAbilityContext);
+    } catch (e) {
+      safeShowToast(this.getUIContext(), { message: '未能打开应用市场，请在应用市场搜索「有据」' });
+    }
   }
 
   // 数据导出：确认弹窗 → 获取已鉴权 JSON → 写缓存文件并交由系统保存/分享。
@@ -351,6 +368,9 @@ export struct SettingsPage {
         ListItemGroup() {
           this.sectionRow('book', '关于有据 · 版本 ' + APP_VERSION_NAME, (): void => {
             this.getUIContext().getRouter().pushUrl({ url: 'pages/AboutPage' });
+          })
+          this.sectionRow('book', '给有据评分', (): void => {
+            this.onRateClick();
           })
           this.sectionRow('policy', '隐私政策', (): void => {
             this.getUIContext().getRouter().pushUrl({ url: 'pages/PrivacyPage' });
