@@ -35,6 +35,9 @@ export struct PublishTagPanel {
   @Prop aiEnabled: boolean = false;
   @State recommendBusy: boolean = false;
   @State recommendTags: string[] = [];
+  // 失败原因（2026-11-29）：推荐原本静默降级，上游一挂就只剩「点了没反应」。
+  // 只回显后端给的中文文案，前端不自造状态机。
+  @State recommendHint: string = '';
   onToggle: (name: string) => void = (_name: string): void => {};
   onClose: () => void = (): void => {};
   // ListItemGroup 卡片底板统一样式（与设置页分组同源三件套）
@@ -57,13 +60,19 @@ export struct PublishTagPanel {
       return;
     }
     this.recommendBusy = true;
+    this.recommendHint = '';
     aiSuggestTags(this.content.trim(), this.genre, this.selectedTags)
       .then((result: AiSuggestTagsResult): void => {
         this.recommendTags = result.tags ?? [];
+        if (this.recommendTags.length === 0) {
+          this.recommendHint = 'AI 没挑出合适的圈子，可手动选择';
+        }
       })
-      .catch((): void => {
-        // 静默降级：宁可没有推荐，也不打断选圈子流程
+      .catch((e: Error): void => {
+        // 不再静默：把后端文案原样回显（如「AI 服务暂时不可用，请稍后再试」），
+        // 作者才知道该重试还是直接手选，而不是以为按钮坏了。
         this.recommendTags = [];
+        this.recommendHint = e.message.length > 0 ? e.message : 'AI 暂时没挑出来，可手动选择';
       })
       .finally((): void => {
         this.recommendBusy = false;
@@ -124,6 +133,14 @@ export struct PublishTagPanel {
       }
       .width('100%')
       .onClick((): void => { this.requestRecommend(); })
+
+      if (this.recommendHint.length > 0) {
+        Text(this.recommendHint)
+          .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
+          .lineHeight(TypeTokens.caption.lineHeight)
+          .fontColor(ColorTokens.secondary)
+          .width('100%')
+      }
 
       if (this.recommendTags.length > 0) {
         Flex({ wrap: FlexWrap.Wrap }) {

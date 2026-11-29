@@ -263,6 +263,8 @@ export async function structureDraft(
   // 达到 MAX_BLOCKS 后 break 截断属于容量上限而非「不符」，不计入丢弃。
   const blocks: Array<Record<string, unknown>> = [];
   let dropped: number = 0;
+  // 因「编造正文没有的数字」被丢弃的块数：与格式不符区分开，空结果时才能给准文案
+  let inventedDropped: number = 0;
   let seq: number = 0;
   for (const item of rawBlocks) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) { dropped += 1; continue; }
@@ -300,10 +302,20 @@ export async function structureDraft(
       if (cleaned.length === 0) { dropped += 1; continue; }
       block.items = cleaned.slice(0, 12);
     }
+    // 数字白名单与润色同源（2026-11-29）：整理只许搬运正文事实，凭空补一个「1.2 小时」就是编造。
+    // 这里是单块丢弃而非整体失败——丢一块不影响其余块，全丢才落到下面的空结果分支。
+    if (fabricatedNumbers(body, blockText(block)).length > 0) {
+      dropped += 1;
+      inventedDropped += 1;
+      continue;
+    }
     blocks.push(block);
     if (blocks.length >= MAX_BLOCKS) break;
   }
   if (blocks.length === 0) {
+    if (inventedDropped > 0) {
+      throw new AiUnavailableError('AI 整理时补了正文里没有的数字，已拦截；请手动填写信息块');
+    }
     throw new AiUnavailableError('AI 没能从正文整理出信息块，请补充更多细节或手动填写');
   }
 
@@ -487,6 +499,28 @@ function fabricatedNumbers(source: string, output: string): string[] {
     m = chinese.exec(merged);
   }
   return out.slice(0, 3);
+}
+
+// 信息块里参与校验的文本：只取内容字段。
+// 不能直接 JSON.stringify(block)——id 形如 ai_1795957891957_1，时间戳会被当成一堆数字。
+function blockText(block: Record<string, unknown>): string {
+  const parts: string[] = [];
+  const keys: string[] = ['title', 'value', 'unit', 'helper', 'leftLabel', 'leftValue', 'rightLabel', 'rightValue'];
+  for (const key of keys) {
+    const v: unknown = block[key];
+    if (typeof v === 'string' && v.length > 0) {
+      parts.push(v);
+    }
+  }
+  const items: unknown = block.items;
+  if (Array.isArray(items)) {
+    for (const it of items) {
+      if (typeof it === 'string') {
+        parts.push(it);
+      }
+    }
+  }
+  return parts.join('\n');
 }
 
 export async function polishDraft(

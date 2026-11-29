@@ -289,8 +289,39 @@ describe('POST /v1/ai/structure-draft', () => {
     expect(typeof res.json.data.droppedBlocks).toBe('number');
   });
 
-  it('作者未传 genre：LLM 推断体裁生效，模板按推断体裁回表', async () => {
+  // 信息块会直接进正文，凭空补数字同样是编造。与润色不同：单块丢弃，不整体失败。
+  it('整理补了正文没有的数字 → 只丢该块，其余块保留', async () => {
     mockChatContent(JSON.stringify({
+      genre: 'review',
+      blocks: [
+        { type: 'insight', value: '续航超出官方标称，实测多出约 1.2 小时' },
+        { type: 'list', items: ['经常出差的人', '预算有限的人'] },
+      ],
+    }));
+    const res = await req('POST', '/v1/ai/structure-draft', {
+      content: '这台笔记本用了三个月，续航超出官方标称，键盘手感一般。适合经常出差、预算有限的人。',
+      genre: 'review',
+    }, authHeader());
+    expect(res.status).toBe(200);
+    expect(res.json.data.document.blocks).toHaveLength(1);
+    expect(res.json.data.document.blocks[0].type).toBe('list');
+    expect(res.json.data.droppedBlocks).toBe(1);
+  });
+
+  it('所有块都在编数字 → 503 且文案点明是数字被拦', async () => {
+    mockChatContent(JSON.stringify({
+      genre: 'review',
+      blocks: [{ type: 'insight', value: '续航实测多出约 1.2 小时' }],
+    }));
+    const res = await req('POST', '/v1/ai/structure-draft', {
+      content: '这台笔记本用了三个月，续航超出官方标称，键盘手感一般。适合经常出差、预算有限的人。',
+      genre: 'review',
+    }, authHeader());
+    expect(res.status).toBe(503);
+    expect(res.json.message).toContain('没有的数字');
+  });
+
+  it('作者未传 genre：LLM 推断体裁生效，模板按推断体裁回表', async () => {    mockChatContent(JSON.stringify({
       genre: 'tutorial',
       blocks: [
         { type: 'steps', items: ['下载固件', '刷入系统'] },
@@ -378,7 +409,7 @@ describe('POST /v1/ai/structure-draft', () => {
         { type: 'insight', value: '   ' },
         { type: 'compare', leftLabel: 'A', rightLabel: 'B' },
         { type: 'steps', items: [' ', '  '] },
-        { type: 'list', items: ['预算 3000 以内的人'] },
+        { type: 'list', items: ['预算有限的人'] },
       ],
     }));
     const res = await req('POST', '/v1/ai/structure-draft', {
@@ -547,7 +578,7 @@ describe('AI 配额与管理员豁免', () => {
     env.adminUserIds = [QUOTA_USER];
     const body = { content: '这三周我每天记录亮屏时间，平均 8.4 小时。', genre: 'review', zone: 'insight' };
     for (let i = 0; i < 3; i++) {
-      mockChatContent('{"genre":"review","blocks":[{"type":"insight","value":"续航实测 ' + i + ' 小时"}]}');
+      mockChatContent('{"genre":"review","blocks":[{"type":"insight","value":"续航表现稳定"}]}');
       const res = await req('POST', '/v1/ai/structure-draft', body, authHeader(QUOTA_USER));
       expect(res.status).toBe(200);
     }
