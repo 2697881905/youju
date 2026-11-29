@@ -23,6 +23,7 @@
     "pages/VideoPlayerPage",
     "pages/PublishPreviewPage",
     "pages/PublishReviewPage",
+    "pages/AiPolishPreviewPage",
     "pages/PhotoPublishPage",
     "pages/VideoPublishPage",
     "pages/TextPublishPage",

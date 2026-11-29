@@ -5,7 +5,7 @@ import { Genre, StructuredData, StructuredDocument, Tag, MentionRef, MentionCand
 import { VideoPicker } from '../components/VideoPicker';
 import { safeShowToast } from '../utils/toast';
 import { AiAssistChip } from '../components/AiAssistChip';
-import { AiPolishPreviewSheet } from '../components/AiPolishPreviewSheet';
+import { AiPolishApplied, aiPolishPreviewStore } from '../utils/aiPolishPreviewStore';
 import { findActiveAtMention, applyAtMention } from '../utils/atMention';
 import { AtMentionSuggest } from '../components/AtMentionSuggest';
 import { Reveal } from '../design/motion/Reveal';
@@ -52,12 +52,6 @@ struct VideoPublishPage {
   @State aiEnabled: boolean = false;
   @State aiStatusLoaded: boolean = false;
 
-  @State aiSheetShown: boolean = false;
-  @State aiOldTitle: string = '';
-  @State aiNewTitle: string = '';
-  @State aiOldContent: string = '';
-  @State aiNewContent: string = '';
-
   // 一次点击同时产出优化标题与润色正文（轻度润色：只改语病，不新增事实）；确认后才覆盖
   private aiPolish(): void {
     if (!this.aiEnabled || this.aiTitleBusy) {
@@ -70,11 +64,10 @@ struct VideoPublishPage {
     this.aiTitleBusy = true;
     aiPolishDraft(this.title, this.content, this.genre, MAX_VIDEO_CONTENT_LENGTH)
       .then((result: AiPolishDraftResult): void => {
-        this.aiOldTitle = this.title;
-        this.aiNewTitle = result.title;
-        this.aiOldContent = this.content;
-        this.aiNewContent = result.content;
-        this.aiSheetShown = true;
+        // AI 优化预览是独立路由页（bindContentCover 内嵌 HdsNavigation 拿不到栏级材质通道）：
+        // 新旧对照先写跨页会话，预览页据此渲染；应用结果由 onPageShow 取回。
+        aiPolishPreviewStore.open(this.title, result.title, this.content, result.content);
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/AiPolishPreviewPage' });
       })
       .catch((e: Object): void => {
         const err: Error = e as Error;
@@ -85,15 +78,19 @@ struct VideoPublishPage {
       });
   }
 
-  private applyAiPolish(applyTitle: boolean, applyContent: boolean): void {
-    // 分项采纳（spec 1c）：只应用作者勾选的部分，未勾选的保持原稿
-    if (applyTitle) {
-      this.title = this.aiNewTitle;
+  // 从 AI 优化预览页返回：预览页「应用所选」写入会话后在这里一次性取走回填（分项采纳，
+  // spec 1c：未勾选的部分保持原稿）；直接取消/返回则取不到，原稿不动。
+  onPageShow(): void {
+    const applied: AiPolishApplied | null = aiPolishPreviewStore.takeApplied();
+    if (applied === null) {
+      return;
     }
-    if (applyContent) {
-      this.content = this.aiNewContent;
+    if (applied.applyTitle) {
+      this.title = applied.newTitle;
     }
-    this.aiSheetShown = false;
+    if (applied.applyContent) {
+      this.content = applied.newContent;
+    }
     safeShowToast(this.getUIContext(), { message: '已应用 AI 优化，可继续手改' });
   }
   @State content: string = '';
@@ -558,9 +555,9 @@ struct VideoPublishPage {
 
   build() {
     // 统一外壳 PublishPageShell 封装渐变模糊顶栏 + 穿底。@Entry 根须内置容器，且自定义组件尾随闭包后
-    // 不能直接链通用属性 → 用 Stack 包住外壳。模态分宿主且都挂页面自有组件：
-    // 圈子半模态挂外层根 Stack、两个全模态挂内层 Stack——同组件兼绑两者会让全模态静默失效
-    // （a39dfc9c 平台规格）；挂进尾随闭包内层 Scroll 会随外壳复用不重评估，弹层永不出现。
+    // 不能直接链通用属性 → 用 Stack 包住外壳。圈子半模态挂外层根 Stack；
+    // AI 优化预览已迁独立路由页（pages/AiPolishPreviewPage，栏级材质通道），本页不再占全模态。
+    // 挂进尾随闭包内层 Scroll 会随外壳复用不重评估，弹层永不出现（a39dfc9c 平台规格）。
     Stack() {
       Stack() {
         PublishPageShell({
@@ -593,10 +590,6 @@ struct VideoPublishPage {
       }
       .width('100%')
       .height('100%')
-      .bindContentCover(this.aiSheetShown, this.aiPolishSheet(), {
-        modalTransition: ModalTransition.DEFAULT,
-        onDisappear: (): void => { this.aiSheetShown = false; },
-      })
 
     }
     .width('100%')
@@ -614,21 +607,6 @@ struct VideoPublishPage {
       showClose: false,
       maskColor: '#33000000',
       onDisappear: (): void => { this.showTagPanel = false; },
-    })
-  }
-
-
-
-  // AI 优化新旧对照弹层：确认后回填标题与正文
-  @Builder
-  aiPolishSheet(): void {
-    AiPolishPreviewSheet({
-      oldTitle: this.aiOldTitle,
-      newTitle: this.aiNewTitle,
-      oldContent: this.aiOldContent,
-      newContent: this.aiNewContent,
-      onApply: (applyTitle: boolean, applyContent: boolean): void => { this.applyAiPolish(applyTitle, applyContent); },
-      onClose: (): void => { this.aiSheetShown = false; },
     })
   }
 

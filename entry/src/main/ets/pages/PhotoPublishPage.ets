@@ -5,7 +5,7 @@ import { Genre, StructuredData, StructuredDocument, Tag, MentionRef, MentionCand
 import { ImagePicker } from '../components/ImagePicker';
 import { safeShowToast } from '../utils/toast';
 import { AiAssistChip } from '../components/AiAssistChip';
-import { AiPolishPreviewSheet } from '../components/AiPolishPreviewSheet';
+import { AiPolishApplied, aiPolishPreviewStore } from '../utils/aiPolishPreviewStore';
 import { findActiveAtMention, applyAtMention } from '../utils/atMention';
 import { AtMentionSuggest } from '../components/AtMentionSuggest';
 import { Reveal } from '../design/motion/Reveal';
@@ -70,11 +70,6 @@ struct PhotoPublishPage {
   @State aiEnabled: boolean = false;
   // AI 状态是否已落定：未落定时不拦截发布（R8）
   @State aiStatusLoaded: boolean = false;
-  @State aiSheetShown: boolean = false;
-  @State aiOldTitle: string = '';
-  @State aiNewTitle: string = '';
-  @State aiOldContent: string = '';
-  @State aiNewContent: string = '';
 
   // 一次点击同时产出优化标题与润色正文（轻度润色：只改语病，不新增事实）；确认后才覆盖
   private aiPolish(): void {
@@ -88,11 +83,10 @@ struct PhotoPublishPage {
     this.aiTitleBusy = true;
     aiPolishDraft(this.title, this.content, this.genre, MAX_PHOTO_CONTENT_LENGTH)
       .then((result: AiPolishDraftResult): void => {
-        this.aiOldTitle = this.title;
-        this.aiNewTitle = result.title;
-        this.aiOldContent = this.content;
-        this.aiNewContent = result.content;
-        this.aiSheetShown = true;
+        // AI 优化预览是独立路由页（bindContentCover 内嵌 HdsNavigation 拿不到栏级材质通道）：
+        // 新旧对照先写跨页会话，预览页据此渲染；应用结果由 onPageShow 取回。
+        aiPolishPreviewStore.open(this.title, result.title, this.content, result.content);
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/AiPolishPreviewPage' });
       })
       .catch((e: Object): void => {
         const err: Error = e as Error;
@@ -103,15 +97,19 @@ struct PhotoPublishPage {
       });
   }
 
-  private applyAiPolish(applyTitle: boolean, applyContent: boolean): void {
-    // 分项采纳（spec 1c）：只应用作者勾选的部分，未勾选的保持原稿
-    if (applyTitle) {
-      this.title = this.aiNewTitle;
+  // 从 AI 优化预览页返回：预览页「应用所选」写入会话后在这里一次性取走回填（分项采纳，
+  // spec 1c：未勾选的部分保持原稿）；直接取消/返回则取不到，原稿不动。
+  onPageShow(): void {
+    const applied: AiPolishApplied | null = aiPolishPreviewStore.takeApplied();
+    if (applied === null) {
+      return;
     }
-    if (applyContent) {
-      this.content = this.aiNewContent;
+    if (applied.applyTitle) {
+      this.title = applied.newTitle;
     }
-    this.aiSheetShown = false;
+    if (applied.applyContent) {
+      this.content = applied.newContent;
+    }
     safeShowToast(this.getUIContext(), { message: '已应用 AI 优化，可继续手改' });
   }
   @State content: string = '';
@@ -828,9 +826,10 @@ struct PhotoPublishPage {
 
   build() {
     // HdsNavigation 直接做 @Entry build 根（EditProfilePage 同款结构）。
-    // 模态分宿主：圈子半模态挂栏根节点、两个全模态挂内层 Scroll——同组件兼绑两者会让
-    // 全模态静默失效（a39dfc9c 平台规格）；两个宿主都是页面自有组件，弹层开关状态变化
-    // 即时重评估绑定（挂进外壳尾随闭包会随外壳复用而不重评估，弹层永不出现）。
+    // 模态分宿主：圈子半模态挂栏根节点、图片预览全模态挂进内层 Scroll——同组件兼绑两者会让
+    // 全模态静默失效（a39dfc9c 平台规格）；宿主都是页面自有组件，弹层开关状态变化即时重评估绑定
+    // （挂进外壳尾随闭包会随外壳复用而不重评估，弹层永不出现）。AI 优化预览已迁独立路由页
+    // （pages/AiPolishPreviewPage，栏级材质通道），不再占本页模态。
     HdsNavigation() {
       Scroll(this.publishScroller) {
         Column({ space: SpaceTokens.md }) {
@@ -847,10 +846,6 @@ struct PhotoPublishPage {
       .height('100%')
       .scrollBar(BarState.Off)
       .backgroundColor(ColorTokens.canvas)
-      .bindContentCover(this.aiSheetShown, this.aiPolishSheet(), {
-        modalTransition: ModalTransition.DEFAULT,
-        onDisappear: (): void => { this.aiSheetShown = false; },
-      })
 
     }
     .mode(NavigationMode.Stack)
@@ -861,8 +856,8 @@ struct PhotoPublishPage {
     .width('100%')
     .height('100%')
     .backgroundColor(ColorTokens.canvas)
-    // 图片预览换宿主（分宿主纪律，同 bindSheet 先例）：Scroll 上已有 AI/审稿两个全模态，
-    // 第三个（预览）同宿主会挤掉审稿层——实锤「点发布后审稿层不弹、仅后端收到拆块请求」。
+    // 图片预览全模态挂栏根节点（与半模态分宿主：同组件兼绑 bindSheet 与 bindContentCover
+    // 会让全模态静默失效，a39dfc9c 平台规格）。
     .bindContentCover(this.previewUrl.length > 0, this.previewOverlay(), {
       modalTransition: ModalTransition.DEFAULT,
       onDisappear: (): void => { this.previewUrl = ''; },
@@ -918,18 +913,6 @@ struct PhotoPublishPage {
   }
 
 
-  // AI 优化新旧对照弹层：确认后回填标题与说明
-  @Builder
-  aiPolishSheet(): void {
-    AiPolishPreviewSheet({
-      oldTitle: this.aiOldTitle,
-      newTitle: this.aiNewTitle,
-      oldContent: this.aiOldContent,
-      newContent: this.aiNewContent,
-      onApply: (applyTitle: boolean, applyContent: boolean): void => { this.applyAiPolish(applyTitle, applyContent); },
-      onClose: (): void => { this.aiSheetShown = false; },
-    })
-  }
 
   // 选择圈子弹层内容：按分类多选标签（最多 MAX_SELECTED_TAGS 个）
   @Builder
