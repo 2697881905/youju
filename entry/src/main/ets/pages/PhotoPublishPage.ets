@@ -73,7 +73,16 @@ struct PhotoPublishPage {
 
   // 一次点击同时产出优化标题与润色正文（轻度润色：只改语病，不新增事实）；确认后才覆盖
   private aiPolish(): void {
-    if (!this.aiEnabled || this.aiTitleBusy) {
+    // 运行中重复点击直接吞掉，不打扰
+    if (this.aiTitleBusy) {
+      return;
+    }
+    // 服务端 AI 未就绪时不再静默 return（2026-11-30）：/v1/ai/status 首次探活偶发失败
+    // 会让入口变成「点了没反应」，和「AI 挑圈子」当年同一个坑。区分「还在探活」与「真的不可用」。
+    if (!this.aiEnabled) {
+      safeShowToast(this.getUIContext(), {
+        message: this.aiStatusLoaded ? 'AI 润色暂时不可用，请稍后再试' : 'AI 润色还在准备，稍等一下再点',
+      });
       return;
     }
     if (this.content.trim().length === 0) {
