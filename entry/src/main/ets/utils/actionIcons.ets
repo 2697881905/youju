@@ -5,35 +5,39 @@
 import { NotificationType } from '../models/types';
 
 const ACTION_ICONS: Map<string, Resource> = new Map<string, Resource>([
-  // 动作
-  ['like', $r('app.media.action_like')],
-  ['likeActive', $r('app.media.action_like_active')],
-  ['comment', $r('app.media.action_comment')],
-  ['bookmark', $r('app.media.action_bookmark')],
-  ['bookmarkActive', $r('app.media.action_bookmark_active')],
-  ['share', $r('app.media.action_share')],
-  ['more', $r('app.media.action_more')],
-  ['send', $r('app.media.action_send')],
-  ['follow', $r('app.media.action_follow')],
+  // 动作（官方符号化，2026-11-26 P1：sys.symbol 资源须由 SymbolGlyph 渲染、不可走 Image）
+  ['like', $r('sys.symbol.heart')],
+  ['likeActive', $r('sys.symbol.heart_fill')],
+  ['comment', $r('sys.symbol.message')],
+  // 选中态填充形态（P1 fill 变体，快捷入口形态替换动画用）
+  ['messageFill', $r('sys.symbol.message_fill')],
+  ['likeFill', $r('sys.symbol.heart_fill')],
+  ['bookmark', $r('sys.symbol.bookmark')],
+  ['bookmarkActive', $r('sys.symbol.bookmark_fill')],
+  ['share', $r('sys.symbol.share')],
+  ['more', $r('sys.symbol.more')],
+  ['send', $r('sys.symbol.paperplane')],
+  ['follow', $r('sys.symbol.person_badge_plus')],
   // 通知类型
-  ['system', $r('app.media.notification_system')],
-  // 状态 / 空态
-  ['lock', $r('app.media.status_lock')],
-  ['warning', $r('app.media.status_warning')],
+  ['system', $r('sys.symbol.bell')],
+  // 状态 / 空态（guide/inbox/search 为插画，保留 SVG）
+  ['lock', $r('sys.symbol.lock')],
+  ['warning', $r('sys.symbol.exclamationmark_triangle')],
   ['guide', $r('app.media.empty_guide')],
   ['inbox', $r('app.media.empty_inbox')],
   ['search', $r('app.media.empty_search')],
   // 导航 / 控件
-  ['back', $r('app.media.nav_back')],
-  ['close', $r('app.media.close_x')],
-  ['chevronDown', $r('app.media.chevron_down')],
-  ['chevronUp', $r('app.media.chevron_up')],
-  ['chevronRight', $r('app.media.chevron_right')],
+  ['back', $r('sys.symbol.chevron_left')],
+  ['close', $r('sys.symbol.xmark')],
+  ['chevronDown', $r('sys.symbol.chevron_down')],
+  ['chevronUp', $r('sys.symbol.chevron_up')],
+  ['chevronRight', $r('sys.symbol.chevron_right')],
   ['phone', $r('app.media.device_phone')],
-  ['book', $r('app.media.book_doc')],
-  ['draftBox', $r('app.media.draft_box')],
-  ['trash', $r('app.media.set_trash')],
-  ['check', $r('app.media.check_round')],
+  ['book', $r('sys.symbol.book')],
+  ['draftBox', $r('sys.symbol.archivebox')],
+  ['trash', $r('sys.symbol.trash')],
+  ['check', $r('sys.symbol.checkmark')],
+
   // 分享类型按钮
   ['shareWechat', $r('app.media.share_wechat')],
   ['shareLink', $r('app.media.share_link')],
@@ -46,7 +50,39 @@ export function resolveActionIcon(name: string): Resource {
   if (found !== undefined) {
     return found;
   }
-  return $r('app.media.close_x');
+  return $r('sys.symbol.xmark');
+}
+
+// 基础形态 → 点击后第二形态（C-ICON-MORPH@1）。仅列有配对的键，无配对键回落自身。
+const ACTION_ICON_MORPHS: Map<string, Resource> = new Map<string, Resource>([
+  ['like', $r('sys.symbol.heart_fill')],
+  ['likeActive', $r('sys.symbol.heart')],
+  ['comment', $r('sys.symbol.message_fill')],
+  ['bookmark', $r('sys.symbol.bookmark_fill')],
+  ['bookmarkActive', $r('sys.symbol.bookmark')],
+  ['share', $r('sys.symbol.arrowshape_turn_up_right_fill')],
+  ['more', $r('sys.symbol.more_fill')],
+  ['send', $r('sys.symbol.paperplane_fill')],
+  ['follow', $r('sys.symbol.person_badge_checkmark')],
+  ['lock', $r('sys.symbol.lock_fill')],
+  ['warning', $r('sys.symbol.exclamationmark_triangle_fill')],
+  ['back', $r('sys.symbol.chevron_left_circle')],
+  ['close', $r('sys.symbol.xmark_circle')],
+  ['chevronDown', $r('sys.symbol.chevron_up')],
+  ['chevronUp', $r('sys.symbol.chevron_down')],
+  ['chevronRight', $r('sys.symbol.chevron_right_circle')],
+  ['book', $r('sys.symbol.book_open_fill')],
+  ['trash', $r('sys.symbol.trash_fill')],
+  ['check', $r('sys.symbol.checkmark_circle_fill')],
+]);
+
+// 解析点击后的形态资源；插画/SVG 等无配对图标原样返回自身（跳过形态动画）
+export function resolveActionIconMorph(name: string): Resource {
+  const found: Resource | undefined = ACTION_ICON_MORPHS.get(name);
+  if (found !== undefined) {
+    return found;
+  }
+  return resolveActionIcon(name);
 }
 
 // 通知类型 → 图标资源（ArkTS V1 不支持 obj[key] 索引访问，用 switch 分发）
@@ -54,16 +90,16 @@ export function notifIconRes(type: NotificationType | undefined): Resource {
   const t: NotificationType = type ?? 'system';
   switch (t) {
     case 'comment':
-      return $r('app.media.action_comment');
+      return $r('sys.symbol.message');
     case 'up':
-      return $r('app.media.action_like');
+      return $r('sys.symbol.heart');
     case 'bookmark':
-      return $r('app.media.action_bookmark');
+      return $r('sys.symbol.bookmark');
     case 'follow':
-      return $r('app.media.action_follow');
+      return $r('sys.symbol.person_badge_plus');
     case 'mention':
-      return $r('app.media.action_send');
+      return $r('sys.symbol.paperplane');
     default:
-      return $r('app.media.notification_system');
+      return $r('sys.symbol.bell');
   }
 }

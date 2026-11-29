@@ -18,6 +18,9 @@ import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { feedItemTransition } from '../utils/feedMotion';
 import { gridColumnsForBreakpoint } from '../utils/responsive';
+import { image } from '@kit.ImageKit';
+import { effectKit } from '@kit.ArkGraphics2D';
+import { resolveDisplayImageUrl } from '../services/api';
 
 // 列内单元：把「稳定 key」与「列内错峰下标」在分列时一次算好，
 // 避免在 ForEach 里再按过滤后下标反查原数组（原数组下标 ≠ 列内下标）。
@@ -31,7 +34,7 @@ class FeedCell {
 
 @Component
 export struct ManagedPostFeed {
-  @Prop posts: Post[] = [];
+  @Prop @Watch('onPostsChanged') posts: Post[] = [];
   // 稳定 key（与 posts 同序）。草稿的 Post 本身没有 id，必须由调用方提供；
   // 为空数组时回退 post.id。
   @Prop itemKeys: string[] = [];
@@ -58,6 +61,10 @@ export struct ManagedPostFeed {
   // 用这个字段补回「状态栏 + 栏高」，静止态首屏仍落在栏下，滚动时才穿进去被模糊。
   // 默认 0 = 不额外让位（配合 enableComponentSafeArea: true 的旧用法）。
   @Prop topInset: number = 0;
+  // 列表表头插槽：渲染在 Scroll > Column 第一项（双列 Row 之前），位于 topInset 让位之后、
+  // 列表画布之上；未传时为空 builder（零尺寸），既有消费方观感不变。
+  // 表头内部自行补左右 SpaceTokens.sm，不再叠加 statusBarHeight。
+  @BuilderParam header: () => void = this.emptyHeader;
   // 点击卡片：回传 Post 与该单元的稳定 key（草稿场景 Post 无 id，需靠 key 反查业务对象）
   onOpen: (post: Post, key: string) => void = (): void => {};
   // 删除回调：回传该单元的稳定 key（= itemKeys 对应值）
@@ -96,18 +103,75 @@ export struct ManagedPostFeed {
     return out;
   }
 
+  // 角标背景明暗（cell.key → 是否暗背景）：封面图左上区域（角标所在处）平均亮度判定，
+  // 驱动角标配色自适应——暗图浅胶囊深字、亮图深胶囊浅字，胶囊形状与文字双可见。
+  // 分析走 effectKit ColorPicker（API 10+ 区域取色，ImageSource 支持网络地址），结果按 url 缓存。
+  @State badgeDark: Map<string, boolean> = new Map();
+  private brightnessCache: Map<string, boolean> = new Map();
+
+  aboutToAppear(): void {
+    // @Prop 初始赋值不触发 @Watch，首帧数据在这里补一次分析
+    this.onPostsChanged();
+  }
+
+  onPostsChanged(): void {
+    if (this.badgeText.length === 0 || this.posts.length === 0) {
+      return;
+    }
+    for (let i = 0; i < this.posts.length; i++) {
+      const post: Post = this.posts[i];
+      const key: string = this.itemKeys[i] ?? String(post.id ?? i);
+      if (this.badgeDark.get(key) !== undefined) {
+        continue;
+      }
+      const raw: string = post.coverImage ?? post.videoCover ?? '';
+      if (raw.length === 0) {
+        continue; // 无封面：角标浮在信息区浅背景，保持默认配色
+      }
+      this.analyzeCoverBrightness(key, resolveDisplayImageUrl(raw));
+    }
+  }
+
+  private async analyzeCoverBrightness(key: string, url: string): Promise<void> {
+    const cached: boolean | undefined = this.brightnessCache.get(url);
+    if (cached !== undefined) {
+      this.badgeDark.set(key, cached);
+      return;
+    }
+    try {
+      const src: image.ImageSource = image.createImageSource(url);
+      const pm: image.PixelMap = await src.createPixelMap({
+        desiredSize: { width: 48, height: 48 },
+      });
+      const picker: effectKit.ColorPicker = await effectKit.createColorPicker(pm, [0, 0, 0.6, 0.4]);
+      const avg: effectKit.Color = picker.getAverageColor();
+      const lum: number = 0.299 * avg.red + 0.587 * avg.green + 0.114 * avg.blue;
+      const dark: boolean = lum < 128;
+      await src.release();
+      this.brightnessCache.set(url, dark);
+      this.badgeDark.set(key, dark);
+    } catch (e) {
+      // 分析失败保持默认（亮背景深字兜底），不打扰列表渲染
+    }
+  }
+
+  // @BuilderParam header 未传时的空默认插槽（零尺寸）
   @Builder
-  badge(): void {
+  emptyHeader(): void {}
+
+  @Builder
+  badge(cell: FeedCell): void {
     Text(this.badgeText)
       .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
       .fontWeight(TypeTokens.headline.weight)
-      .fontColor(ColorTokens.primary)
+      // 角标浮在卡片封面图上：按封面左上区域（角标所在处）亮度自适应——暗图浅胶囊
+      //（85% 白底 + 品牌蓝深字）、亮图深胶囊（60% 黑底 + 白字），胶囊形状与文字双可见。
+      .fontColor(this.badgeDark.get(cell.key) === true ? ColorTokens.primary : Color.White)
       .padding({
         left: SpaceTokens.sm, right: SpaceTokens.sm,
         top: SpaceTokens.inlineTight, bottom: SpaceTokens.inlineTight,
       })
-      .backgroundColor(Color.Transparent)
-      .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
+      .backgroundColor(this.badgeDark.get(cell.key) === true ? '#D9FFFFFF' : '#99000000')
       .borderRadius(RadiusTokens.lg)
       .position({ top: SpaceTokens.sm, left: SpaceTokens.sm })
   }
@@ -160,7 +224,7 @@ export struct ManagedPostFeed {
         onOpen: (): void => { this.onOpen(cell.post, cell.key); },
       });
       if (this.badgeText.length > 0) {
-        this.badge()
+        this.badge(cell)
       }
       if (this.deletable) {
         this.deleteButton(cell)
@@ -173,6 +237,8 @@ export struct ManagedPostFeed {
   build() {
     Scroll(this.scroller) {
       Column({ space: SpaceTokens.sm }) {
+        // 表头（可选）：第一项、双列 Row 之前 —— 位于 topInset 让位之后、列表画布之上
+        this.header()
         Row({ space: SpaceTokens.xs }) {
           ForEach(this.columnIndexes(), (colIdx: number) => {
             Column({ space: SpaceTokens.xs }) {

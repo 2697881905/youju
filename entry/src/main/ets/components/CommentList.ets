@@ -4,7 +4,7 @@ import { Comment } from '../models/types';
 import { timeAgo, formatCount } from '../utils/format';
 import { deleteComment, upComment, cancelUpComment } from '../services/api';
 import { safeShowToast } from '../utils/toast';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { openUserProfile } from '../utils/nav';
 import { getMainNavStack, UserProfileNavParams } from '../utils/navigationTransition';
 import { getUserId, getCurrentUser } from '../utils/auth';
@@ -16,6 +16,10 @@ import { HighlightedText } from './HighlightedText';
 export function commentAnchorId(id: number): string {
   return 'detail_cmt_' + id;
 }
+
+// 两段动画窗口（C-ICON-MORPH-ROUNDTRIP@1）：正向段 420ms → 反向段 420ms → 840ms 结束
+const ANIM_FORWARD_MS: number = 420;
+const ANIM_REVERSE_MS: number = 420;
 
 @Component
 export struct CommentList {
@@ -37,6 +41,67 @@ export struct CommentList {
   // 评论点赞本地态：用 Map/Set 保存（@State 顶层替换触发重渲染），避免直接改 ForEach 项不刷新
   @State likedIds: Set<number> = new Set<number>();
   @State upCounts: Map<number, number> = new Map<number, number>();
+  // 点赞图标 ReplaceSymbolEffect 播放窗口（按评论 id 集合）：点击后加入、840ms 后移除
+  @State likeAnimIds: Set<number> = new Set<number>();
+  // 正向段形态标记（按评论 id）：显示点赞目标形态，反向段回退到 isLiked 决定的基础形态
+  @State likeMorphIds: Set<number> = new Set<number>();
+  // 点击锁（普通成员，按评论 id）：锁跨正反两段，播放窗口内的连点只认第一次
+  private likeTapLocks: Set<number> = new Set<number>();
+  // 每条评论的播放窗口定时器句柄（正向/反向各一，卸载时统一清理）
+  private likeForwardTimers: Map<number, number> = new Map<number, number>();
+  private likeReverseTimers: Map<number, number> = new Map<number, number>();
+
+  aboutToDisappear(): void {
+    this.likeForwardTimers.forEach((t: number, _key: number): void => {
+      clearTimeout(t);
+    });
+    this.likeReverseTimers.forEach((t: number, _key: number): void => {
+      clearTimeout(t);
+    });
+    this.likeForwardTimers.clear();
+    this.likeReverseTimers.clear();
+    this.likeTapLocks.clear();
+  }
+
+  // 点赞点击：正向段开窗口 + 加锁 → 反向段保持窗口重建（形态回退）→ 840ms 关窗口解锁
+  private triggerLike(c: Comment): void {
+    const id: number | undefined = c.id;
+    if (id === undefined) {
+      this.onLike(c);
+      return;
+    }
+    if (this.likeTapLocks.has(id)) {
+      return;
+    }
+    this.likeTapLocks.add(id);
+    const anim: Set<number> = new Set<number>(this.likeAnimIds);
+    anim.add(id);
+    this.likeAnimIds = anim;
+    const morph: Set<number> = new Set<number>(this.likeMorphIds);
+    morph.add(id);
+    this.likeMorphIds = morph;
+    const prevForward: number | undefined = this.likeForwardTimers.get(id);
+    if (prevForward !== undefined) clearTimeout(prevForward);
+    const prevReverse: number | undefined = this.likeReverseTimers.get(id);
+    if (prevReverse !== undefined) clearTimeout(prevReverse);
+    this.onLike(c);
+    const forward: number = setTimeout((): void => {
+      this.likeForwardTimers.delete(id);
+      // animActive 保持：窗口内形态按 isLiked 回退 → 播放反向交叉过渡
+      const back: Set<number> = new Set<number>(this.likeMorphIds);
+      back.delete(id);
+      this.likeMorphIds = back;
+      const reverse: number = setTimeout((): void => {
+        const next: Set<number> = new Set<number>(this.likeAnimIds);
+        next.delete(id);
+        this.likeAnimIds = next;
+        this.likeTapLocks.delete(id);
+        this.likeReverseTimers.delete(id);
+      }, ANIM_REVERSE_MS) as number;
+      this.likeReverseTimers.set(id, reverse);
+    }, ANIM_FORWARD_MS) as number;
+    this.likeForwardTimers.set(id, forward);
+  }
 
   // 删除评论：二次确认 → 调 API → 乐观移除（一级评论删整条，子回复从其父的 replies 中移除）
   private onDeleteComment(c: Comment): void {
@@ -109,6 +174,13 @@ export struct CommentList {
       return false;
     }
     return this.likedIds.has(c.id);
+  }
+
+  // 当前应显示的点赞形态：正向段显示点赞目标形态（乐观预览），其余按 isLiked 决定
+  private likeDisplayIcon(c: Comment): Resource {
+    const liked: boolean = this.isLiked(c);
+    const asMorph: boolean = this.likeMorphIds.has(c.id ?? 0) ? !liked : liked;
+    return asMorph ? resolveActionIconMorph('like') : resolveActionIcon('like');
   }
 
   // 评论点赞：乐观更新 + 失败回滚；通过替换 @State 的 Map/Set 触发即时重渲染
@@ -256,15 +328,24 @@ export struct CommentList {
   actionStrip(c: Comment, compact: boolean) {
     Row({ space: 14 }) {
       Row({ space: 2 }) {
-        Image(this.isLiked(c) ? resolveActionIcon('likeActive') : resolveActionIcon('like')).fillColor(this.isLiked(c) ? ColorTokens.like : ColorTokens.icon)
-          .width(compact ? 12 : 13)
-          .height(compact ? 12 : 13)
+        // 重建触发范式：播放窗口内重建 SymbolGlyph，ReplaceSymbolEffect 首次挂载即播 heart↔heart_fill；
+        // 窗口按评论 id 隔离（多条评论同时点赞互不串扰）
+        if (this.likeAnimIds.has(c.id ?? 0)) {
+          SymbolGlyph(this.likeDisplayIcon(c))
+            .fontSize(compact ? 12 : 13)
+            .fontColor([this.isLiked(c) ? ColorTokens.like : ColorTokens.icon])
+            .symbolEffect(new ReplaceSymbolEffect(), true)
+        } else {
+          SymbolGlyph(this.likeDisplayIcon(c))
+            .fontSize(compact ? 12 : 13)
+            .fontColor([this.isLiked(c) ? ColorTokens.like : ColorTokens.icon])
+        }
         Text(formatCount(this.commentUp(c)))
           .fontSize(compact ? 11 : 12).fontFamily($r('app.string.font_family'))
           .fontColor(this.isLiked(c) ? $r('app.color.ds_like') : $r('app.color.text_secondary'))
       }
       .onClick(() => {
-        this.onLike(c);
+        this.triggerLike(c);
       })
       Text('回复')
         .fontSize(compact ? 11 : 12).fontFamily($r('app.string.font_family'))
@@ -284,11 +365,11 @@ export struct CommentList {
   // 评论操作菜单（评论作者本人 / 帖主可删除；他人只能举报）
   @Builder
   menuButton(c: Comment) {
-    Text('⋯')
-      .fontSize(18).fontFamily($r('app.string.font_family'))
-      .fontColor($r('app.color.text_secondary'))
+    // ⋯ 字符 → 官方符号（P0 图标官方库化：字符符号不属于图标库）
+    SymbolGlyph($r('sys.symbol.more'))
+      .fontSize(18)
+      .fontColor([$r('app.color.text_secondary')])
       .width(32)
-      .textAlign(TextAlign.Center)
       .onClick(() => {
         // 评论作者删自己的评论；帖主删自己帖子下的评论（后端 deleteComment 同步支持两种身份）
         const canDelete: boolean = c.userId === getUserId() || this.isPostAuthor();

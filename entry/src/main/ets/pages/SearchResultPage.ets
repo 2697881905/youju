@@ -1,10 +1,11 @@
-// 帖子关键词搜索结果页：顶栏(官方返回键玻璃珠+原生搜索框+结果计数/排序分段行) + 首页同款双列
-// 卡片列表 + 三态(加载/空/失败)。
+// 帖子关键词搜索结果页：顶栏(官方返回键玻璃珠+原生搜索框+官方菜单圆钮+排序分段行)
+// + 首页同款双列卡片列表 + 三态(加载/空/失败)。
 // 数据来源：searchPosts（services/api.ets，复用 /v1/posts 端点）
 // 列表与废纸篓 / 草稿箱共用 ManagedPostFeed —— 双列布局、卡片样式、入场错峰过渡同一出处
 //
-// 顶栏已迁 HdsNavigation（配方见基准 §7.6.31）：返回键走官方 backIcon，栏接沉浸光感材质；
-// 两行结构映射成 stackBuilder（工具栏）+ bottomBuilder（计数/分段行）。
+// 顶栏已迁 HdsNavigation（配方见基准 §7.6.31）：返回键走官方 backIcon、提交钮走官方
+// content.menu，栏接沉浸光感材质；两行结构映射成 stackBuilder（工具栏）+ bottomBuilder
+// （排序分段行），结果计数搬进列表表头（header 槽）随列表滚动。
 
 import { Post } from '../models/types';
 import { searchPosts, trackPostEvent, aiSearchRescue, AiSearchRescueResult } from '../services/api';
@@ -12,33 +13,24 @@ import { ManagedPostFeed } from '../components/ManagedPostFeed';
 import { openPostDetail, takeSearchKeyword } from '../utils/nav';
 import { safeShowToast } from '../utils/toast';
 import { buildPageTransition } from '../utils/styles';
-import { resolveActionIcon } from '../utils/actionIcons';
-import { buildGlassBackIcon, buildGlassTitleBarStyle, HDS_BACK_SLOT_END_VP } from '../design/components/HdsGlassBackSurface';
+// 空态图标改走 EmptyState.iconSymbol（SymbolGlyph 通道），不再经 resolveActionIcon 的 Image 通道
+import { buildPageTitleBarOptions, HDS_BACK_SLOT_END_VP, HDS_MENU_SLOT_END_VP, HDS_MINI_BAR_ROW_VP } from '../design/components/HdsGlassBackSurface';
 import { GRID_GAP } from '../utils/cardTokens';
 import { EmptyState } from '../design/components/EmptyState';
 import { ImmersiveSegmentBar, SegmentedItem } from '../design/components/ImmersiveSegmentBar';
-import { isSystemMaterialActive, FloatingTopButtonMaterialModifier } from '../utils/immersiveMaterial';
+import { TitleBarThickMaterialModifier } from '../utils/immersiveMaterial';
 import { Skeleton } from '../design/motion/Skeleton';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
-import { LengthMetrics } from '@kit.ArkUI';
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import type {
   HdsNavigationTitleBarOptions,
-  TitleBarContentOptions,
-  TitleBarStyleOptions,
-
-  BottomBuilderParams,
-
-
-
-  HdsNavigationBackButtonItemOptions,
-
+  HdsNavigationMenuItemOptions,
+  HdsNavigationIconOptions,
 } from '@kit.UIDesignKit';
-// 栏级沉浸光感：与「我的」/首页/聊天页/草稿箱/废纸篓同一对字段、同一门禁（基准 §7.6.29）。
-import { HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
 
 // 搜索框 / 搜索按钮的标准控件高度：与搜索探索页（SearchPanel）完全一致
 const SEARCH_FIELD_HEIGHT: number = 40;
@@ -73,7 +65,10 @@ struct SearchResultPage {
   // 交给 HdsNavigation.bindToScrollable 驱动顶栏渐变模糊（配方同草稿箱/废纸篓）
   private feedScroller: Scroller = new Scroller();
   // 系统材质修饰器（沉浸光感）：标题栏内搜索框/搜索按钮共用（低版本设备门禁自动跳过）
-  private titleBarMaterial: FloatingTopButtonMaterialModifier = new FloatingTopButtonMaterialModifier();
+  // 搜索框的系统材质修饰器（沉浸光感）：THICK 档（与搜索面板同源，带影 + 光效）；低版本自动跳过
+  private titleBarMaterial: TitleBarThickMaterialModifier = new TitleBarThickMaterialModifier();
+  // 穿底让位：状态栏 + 栏高 + 排序分段行高（内容画到顶栏之下时用于恢复静止态首屏位置）
+  @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   @State isRefreshing: boolean = false;
   @State pageNum: number = 1;
   @State sortIndex: number = 0;
@@ -228,6 +223,9 @@ struct SearchResultPage {
       LoadingProgress().width(20).height(20)
       Text('刷新中…').fontSize(12).fontFamily($r('app.string.font_family')).fontColor($r('app.color.text_secondary'))
     }
+    // 内容常驻（if 条件化会让指示区塌陷），显隐与命中走属性门控
+    .opacity(this.isRefreshing ? 1 : 0)
+    .hitTestBehavior(this.isRefreshing ? HitTestMode.Default : HitTestMode.None)
   }
 
   @Builder
@@ -264,16 +262,16 @@ struct SearchResultPage {
     .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: SpaceTokens.item })
   }
 
-  // 工具栏行（stackBuilder）：系统原生搜索框（原生清除 ×）+ 独立搜索按钮。
-  // 返回键已交出去 —— 由 HdsNavigation 的官方 backIcon 承担（40vp 玻璃圆，见 titleBarOptions）。
-  // ⚠️ 左内缩 64vp 让开官方返回键：这一行 width('100%') 且住在 StackCustomNode 里，
-  // 是返回键 Button 的后一个兄弟节点（z 序更高），不留开会把它的点击吃掉（基准 §7.6.31）。
+  // 工具栏行（stackBuilder）：系统原生搜索框（原生清除 ×）。提交钮由官方 content.menu
+  // 放大镜圆钮承接（与返回键同一栏级材质通道，见 searchMenuItems）。
+  // ⚠️ 左内缩 64vp 让开官方返回键、右内缩 56vp 让开官方菜单圆钮：这一行 width('100%') 且
+  // 住在 StackCustomNode 里，是返回键/菜单钮的后一个兄弟节点（z 序更高），不留开会吃掉点击。
   @Builder
   searchToolbar(): void {
-    Row({ space: SpaceTokens.inline }) {
+    Row() {
       // 系统原生搜索框：清除 × 为原生自带 —— 不再自绘清除按钮。
       // 不用自带的 searchButton：那是搜索框内部的文字子节点，systemMaterial 只接管
-      // 组件自身表面、管不到内部子节点，拿不到沉浸光感；改由右侧独立 Button 承载。
+      // 组件自身表面、管不到内部子节点，拿不到沉浸光感；改由官方 content.menu 圆钮承载。
       Search({ placeholder: '搜索', value: this.keyword })
         .layoutWeight(1)
         .height(SEARCH_FIELD_HEIGHT)
@@ -283,81 +281,57 @@ struct SearchResultPage {
         .attributeModifier(this.titleBarMaterial)
         .onChange((v: string): void => { this.keyword = v; })
         .onSubmit((v: string): void => { this.doSearch(v); })
-
-      // 搜索按钮：文字动作按既定口径留自绘（content.menu 只有颜色三个槽，字号/内边距改不掉），
-      // 挂同一块标题栏材质，按压形变由系统承担
-      Button('搜索', { type: ButtonType.Normal, stateEffect: true })
-        .fontSize(TypeTokens.callout.size)
-        .fontWeight(TypeTokens.headline.weight)
-        .fontColor(ColorTokens.brand)
-        .height(SEARCH_FIELD_HEIGHT)
-        .padding({ left: SpaceTokens.md, right: SpaceTokens.md })
-        .responseRegion({
-          x: (SEARCH_FIELD_HEIGHT - LayoutTokens.minTouchTarget) / 2,
-          y: (SEARCH_FIELD_HEIGHT - LayoutTokens.minTouchTarget) / 2,
-          width: LayoutTokens.minTouchTarget,
-          height: LayoutTokens.minTouchTarget,
-        })
-        .backgroundColor(Color.Transparent)
-        .border({
-          width: isSystemMaterialActive() ? 0 : LayoutTokens.glassBorderWidth,
-          color: ColorTokens.barBorder,
-          style: BorderStyle.Solid,
-        })
-        .borderRadius(RadiusTokens.lg)
-        .attributeModifier(this.titleBarMaterial)
-        .accessibilityText('搜索')
-        .onClick((): void => { this.doSearch(this.keyword); })
     }
     .width('100%')
     .height('100%')
-    .padding({ left: HDS_BACK_SLOT_END_VP, right: SpaceTokens.sm })
+    .padding({ left: HDS_BACK_SLOT_END_VP, right: HDS_MENU_SLOT_END_VP })
     .alignItems(VerticalAlign.Center)
   }
 
-  // 顶栏配置：官方返回键（backIcon）+ stackBuilder 工具栏行 + bottomBuilder 计数/分段行。
-  // 两行结构映射与首页同构；栏级材质 + IMMERSIVE 渐变模糊与「我的」/首页同口径。
+  // 提交钮：官方 content.menu 放大镜圆钮（40vp 圆 + 栏级材质，与返回键同档）。
+  private searchMenuItems(): Array<HdsNavigationMenuItemOptions> {
+    const content: HdsNavigationIconOptions = {
+      icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass'))
+        .fontSize(24).fontColor([ColorTokens.primary]),
+      label: '搜索',
+      action: (): void => { this.doSearch(this.keyword); },
+    };
+    return [{ content: content }];
+  }
+
+  // 顶栏配置：栏样式/返回键/栏级材质由玻璃工厂产出；stackBuilder 工具栏 + bottomBuilder 排序行。
   private resultsTitleBarOptions(): HdsNavigationTitleBarOptions {
-    // 栏样式/返回键走玻璃三件套共享入口（样板收敛）；本页 blurEffectiveEndOffset=32 与工厂
-    // 默认同值（RESULTS_BLUR_END_VP 常量随收敛删除），穿底开关（safeArea true）与
-    // 工具栏行/bottomBuilder 保留页内组装。
-    const style: TitleBarStyleOptions = buildGlassTitleBarStyle();
-    // backIcon 带 action 槽 → 返回行为原样保留（还是 router.back()）
-    const backIcon: HdsNavigationBackButtonItemOptions = buildGlassBackIcon((): void => {
-      this.getUIContext().getRouter().back();
-    });
-    const content: TitleBarContentOptions = {
+    // 穿底：内容从窗口原点起算，让位由 ManagedPostFeed.topInset 与三态容器内边距承担。
+    // 计数行已搬进列表表头（它有自己的画布，不再以裸小字压 tint）。
+    return buildPageTitleBarOptions({
+      back: (): void => { this.getUIContext().getRouter().back(); },
       stackBuilder: (): void => { this.searchToolbar(); },
-      backIcon: backIcon,
+      menuItems: this.searchMenuItems(),
       bottomBuilder: {
         builder: (): void => { this.resultsSegRow(); },
         height: RESULTS_SEG_ROW_VP,
-      } as BottomBuilderParams,
-    };
-    const options: HdsNavigationTitleBarOptions = {
-      content: content,
-      style: style,
+      },
       avoidLayoutSafeArea: true,
-      // ⚠️ 这页保持 true（内容从栏下开始、不穿到栏下）。试过 false + topInset 做穿底：
-      // 材质折射确实出图了（返回键圆内 210~215 vs 圆外 195，是这批页里最明显的一次），
-      // 但 bottomBuilder 行里的「找到 N 篇内容」是**无表面的裸小字**，内容一穿到栏下
-      // 它就压在渐变模糊的暗背板上，实测字/背板 **1.78:1**，掉出 AA。
-      // 工程既有规则「小字不压 tint」在先，故退回不穿底。要拿回穿底，得先把这行计数
-      // 搬进列表当表头（它就有自己的白色画布可站），属布局决策，待拍板。基准 §7.6.31。
-      enableComponentSafeArea: true,
-    };
-    return options;
+      enableComponentSafeArea: false,
+    });
   }
 
-  // bottomBuilder 行：结果计数 + 最新/热门 分段栏。
+  // 结果列表表头：结果计数（随列表滚动，站到列表画布上）。
+  // 左右补 sm（Feed 外层已有 8vp，合起来与 pageCompact 16vp 对齐）。
+  @Builder
+  private resultsHeader(): void {
+    Text(this.loading ? '正在查找相关帖子' : ('找到 ' + this.total + ' 篇内容'))
+      .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
+      .fontColor(ColorTokens.secondary)
+      .width('100%')
+      .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm })
+  }
+
+  // bottomBuilder 行：最新/热门 排序分段栏。
   // 上下净空按首页同法配平：分段栏本体 + 材质投影净空，避免落影被行裁成硬边灰带。
   @Builder
   private resultsSegRow(): void {
     Row() {
-      Text(this.loading ? '正在查找相关帖子' : ('找到 ' + this.total + ' 篇内容'))
-        .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-        .fontColor(ColorTokens.secondary)
-      Blank()
       // 排序分段（官方 SegmentButton）：标题栏生效区内浮起档材质接管表面
       ImmersiveSegmentBar({
         items: SEARCH_SORTS,
@@ -403,10 +377,13 @@ struct SearchResultPage {
         }
         .layoutWeight(1)
         .width('100%')
+        .padding({ top: this.statusBarHeight + HDS_MINI_BAR_ROW_VP + RESULTS_SEG_ROW_VP })
       } else if (this.searchList.length === 0 && this.error !== '') {
         Column() {
           EmptyState({
-            icon: resolveActionIcon('warning'),
+            // iconSymbol 走 SymbolGlyph 通道：resolveActionIcon 返回 sys.symbol.*，
+            // 喂 Image 的 icon 通道会渲染成黑图/空白（三通道陷阱）。
+            iconSymbol: $r('sys.symbol.exclamationmark_circle'),
             title: '搜索暂时不可用',
             message: this.error,
             actionLabel: '重试',
@@ -416,11 +393,12 @@ struct SearchResultPage {
         .layoutWeight(1)
         .width('100%')
         .justifyContent(FlexAlign.Center)
+        // 失败态对齐屏幕物理中心：不加顶部让位 padding（layoutWeight 区域即整页高度）
       } else if (this.searchList.length === 0) {
         // 空态：搜索救援建议词（spec 1e）——点选即用该词重搜；AI 不可用时静默维持原空态
         Column({ space: SpaceTokens.md }) {
           EmptyState({
-            icon: resolveActionIcon('search'),
+            iconSymbol: $r('sys.symbol.magnifyingglass'),
             title: '暂时没有相关内容',
             message: '换个关键词，可能会有新发现',
           })
@@ -457,6 +435,7 @@ struct SearchResultPage {
         .layoutWeight(1)
         .width('100%')
         .justifyContent(FlexAlign.Center)
+        // 空态对齐屏幕物理中心：不加顶部让位 padding
       } else {
         // 结果列表：与首页信息流同款双列布局 + 卡片样式 + 入场错峰过渡（ManagedPostFeed）
         // refreshing 走 $$ 双向绑定，置位交给组件内部状态机；勿在 onRefreshing 里手动置 true（见 HomeTab.ets:831）
@@ -468,6 +447,11 @@ struct SearchResultPage {
             bottomPadding: SpaceTokens.x3l,
             // 滚动源仍交给顶栏：静止态不穿底，但渐变模糊需要滚动量来决定栏面强度
             scroller: this.feedScroller,
+            // 计数行随列表滚动（列表画布之上），穿底让位交给组件内 topInset。
+            // 必须用箭头函数转发：直接传 this.resultsHeader 会把 builder 的 this 绑到
+            // ManagedPostFeed 上，this.total/this.loading 变 undefined → 「找到 undefined 篇内容」。
+            header: (): void => { this.resultsHeader(); },
+            topInset: this.statusBarHeight + HDS_MINI_BAR_ROW_VP + RESULTS_SEG_ROW_VP,
             onOpen: (post: Post, _key: string): void => { this.goDetail(post); },
             onReachEnd: (): void => { this.loadMore(); },
           })

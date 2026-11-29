@@ -14,6 +14,7 @@ import type {
   HdsNavigationIconItemStyle,
   HdsNavigationBackButtonItemOptions,
   HdsNavigationBackgroundStyle,
+  BottomBuilderParams,
 } from '@kit.UIDesignKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { ColorTokens } from '../tokens/color';
@@ -29,6 +30,9 @@ import {
 // 官方返回键占 16~56vp（40vp 圆 + 16vp 左内缩）。stackBuilder 那行是全宽的、且在返回键的
 // 后一个兄弟节点上（z 序更高），不留出这段就会吃掉返回键的点击（基准 §7.6.31）。
 export const HDS_BACK_SLOT_END_VP: number = 64;
+// 官方 content.menu 圆钮占右侧 16~56vp（40vp 圆 + 16vp 右内缩）。工具栏行让位写 64（= 56 左缘
+// 再留 8vp 呼吸），与 HDS_BACK_SLOT_END_VP 左右对称：返回键右缘→搜索框 8vp、搜索框→菜单元钮 8vp。
+export const HDS_MENU_SLOT_END_VP: number = 64;
 // MINI 栏体高（vp）：穿底时内容顶部要让位 statusBarHeight + 这个值。
 export const HDS_MINI_BAR_ROW_VP: number = 56;
 
@@ -104,12 +108,17 @@ export function buildGlassTitleBarStyle(params?: GlassTitleBarStyleParams): Titl
 export interface PageTitleBarParams {
   // 返回动作（逐字保留页面原逻辑）
   back: () => void;
+  // 自定义返回键：传入时原样作为 content.backIcon（承载形态动画等官方槽能力），
+  // 缺省时回退 buildGlassBackIcon(params.back)。其 action 须自洽，不依赖工厂调用 back。
+  customBackIcon?: HdsNavigationBackButtonItemOptions;
   // 页面自己的 @Builder 方法引用
   stackBuilder: CustomBuilder;
   // 官方 content.menu 项，缺省不挂 menu
   menuItems?: HdsNavigationMenuItemOptions[];
   // content.menu 圆钮图标色，缺省 ColorTokens.primary
   menuIconColor?: ResourceColor;
+  // 栏底追加行（官方 content.bottomBuilder 槽）：承载排序分段栏等栏级内容，缺省不追加
+  bottomBuilder?: BottomBuilderParams;
   // 默认 true
   avoidLayoutSafeArea?: boolean;
   // 默认 false
@@ -118,10 +127,14 @@ export interface PageTitleBarParams {
 
 export function buildPageTitleBarOptions(params: PageTitleBarParams): HdsNavigationTitleBarOptions {
   const content: TitleBarContentOptions = {
-    backIcon: buildGlassBackIcon(params.back),
+    backIcon: params.customBackIcon ?? buildGlassBackIcon(params.back),
     stackBuilder: params.stackBuilder,
   } as TitleBarContentOptions;
   const style: TitleBarStyleOptions = buildGlassTitleBarStyle();
+  // 栏底追加行：仅在页面显式传入时写入，缺省 content 产出与改造前逐字段一致
+  if (params.bottomBuilder !== undefined) {
+    content.bottomBuilder = params.bottomBuilder;
+  }
   // menuItems 非空数组才挂官方圆钮，缺省不挂 menu；content.menu 图标色默认白，浅色画布上
   // 不可见，只写 originalStyle（与返回键 backIconStyle 同策略，守卫写法对齐 UserProfileView 现状）。
   if (params.menuItems !== undefined && params.menuItems.length > 0) {

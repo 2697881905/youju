@@ -236,10 +236,9 @@ export struct DetailPostContent {
         .margin({ left: SpaceTokens.sm });
       Row({ space: 2 }) {
         if (this.myVote === choice) {
-          Image(resolveActionIcon('check'))
-            .width(13)
-            .height(13)
-            .fillColor(ColorTokens.icon)
+          SymbolGlyph(resolveActionIcon('check'))
+            .fontSize(13)
+            .fontColor([ColorTokens.icon])
         }
         Text(this.myVote === choice ? '已投' : '投票')
           .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
@@ -272,10 +271,13 @@ export struct DetailPostContent {
     return this.structuredDocument !== null && this.structuredDocument.blocks.length > 0;
   }
 
-  // 正文收起/展开能力判定（单一出处，不设字数门槛）：结构化信息流非空 + 正文未被海报完整容纳。
+  // 预览场景豁免：审稿/随记预览页无 AI 信息块（结构化流为空）时也允许收起正文；详情页不传，零回归。
+  @Prop previewCollapse: boolean = false;
+
+  // 正文收起/展开能力判定（单一出处，不设字数门槛）：（预览豁免或结构化信息流非空）+ 正文未被海报完整容纳。
   // 海报完整容纳正文时正文本来就不渲染，无收起可言；V1 字段投影旧帖/分享体裁天然不满足。
   private supportsBodyCollapse(): boolean {
-    return this.hasStructuredFlow()
+    return (this.previewCollapse || this.hasStructuredFlow())
       && (!this.coverOnlyTextPoster || !doesTextFitInPoster(this.content));
   }
 

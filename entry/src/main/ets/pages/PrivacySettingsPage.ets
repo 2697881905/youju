@@ -15,6 +15,7 @@ import {
 } from '../design/components/HdsGlassBackSurface';
 import { EmptyState } from '../design/components/EmptyState';
 import { getUserId } from '../utils/auth';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 
 @Entry
 @Component
@@ -25,6 +26,148 @@ export struct PrivacySettingsPage {
   @State saving: boolean = false;
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   private pageScroller: Scroller = new Scroller();
+
+  // 行内 chevron 持久两态：点击后保持圆底形态直到「处于目标页」结束，返回本页信号才反向复位。
+  @State interestChevronMorph: boolean = false;
+  @State appealChevronMorph: boolean = false;
+  @State interestChevronAnimActive: boolean = false;
+  @State appealChevronAnimActive: boolean = false;
+  // 返回信号（本页 onPageShow 自增）：目标页返回时反向复位。
+  @StorageLink('navReturnSignal') @Watch('onNavReturn') navReturnSignal: number = 0;
+  // 点击锁：连续点只认第一次，防重复 pushUrl 与动画叠加。
+  private interestChevronLocked: boolean = false;
+  private appealChevronLocked: boolean = false;
+  // 正向窗口（420ms）：只关闭 Replace 播放窗口，形态保持。
+  private interestChevronTimer: number = -1;
+  private appealChevronTimer: number = -1;
+  // 反向段：返回转场（320ms）后切回基础形态，再 420ms 关窗口解锁。
+  private interestReturnTimer: number = -1;
+  private appealReturnTimer: number = -1;
+  private interestReverseTimer: number = -1;
+  private appealReverseTimer: number = -1;
+  // 跳页延迟一档，先让 chevron 形态变化可见。
+  private interestChevronActionTimer: number = -1;
+  private appealChevronActionTimer: number = -1;
+
+  onPageShow(): void {
+    bumpNavReturnSignal();
+  }
+
+  aboutToDisappear(): void {
+    if (this.interestChevronTimer >= 0) {
+      clearTimeout(this.interestChevronTimer);
+      this.interestChevronTimer = -1;
+    }
+    if (this.appealChevronTimer >= 0) {
+      clearTimeout(this.appealChevronTimer);
+      this.appealChevronTimer = -1;
+    }
+    if (this.interestReturnTimer >= 0) {
+      clearTimeout(this.interestReturnTimer);
+      this.interestReturnTimer = -1;
+    }
+    if (this.appealReturnTimer >= 0) {
+      clearTimeout(this.appealReturnTimer);
+      this.appealReturnTimer = -1;
+    }
+    if (this.interestReverseTimer >= 0) {
+      clearTimeout(this.interestReverseTimer);
+      this.interestReverseTimer = -1;
+    }
+    if (this.appealReverseTimer >= 0) {
+      clearTimeout(this.appealReverseTimer);
+      this.appealReverseTimer = -1;
+    }
+    if (this.interestChevronActionTimer >= 0) {
+      clearTimeout(this.interestChevronActionTimer);
+      this.interestChevronActionTimer = -1;
+    }
+    if (this.appealChevronActionTimer >= 0) {
+      clearTimeout(this.appealChevronActionTimer);
+      this.appealChevronActionTimer = -1;
+    }
+    this.interestChevronMorph = false;
+    this.appealChevronMorph = false;
+    this.interestChevronAnimActive = false;
+    this.appealChevronAnimActive = false;
+    this.interestChevronLocked = false;
+    this.appealChevronLocked = false;
+  }
+
+  private onNavReturn(): void {
+    if (this.interestReturnTimer >= 0) {
+      clearTimeout(this.interestReturnTimer);
+    }
+    if (this.appealReturnTimer >= 0) {
+      clearTimeout(this.appealReturnTimer);
+    }
+    // 返回转场（320ms）结束后再切形态，反向 Replace 才在页面可见时播放。
+    this.interestReturnTimer = setTimeout((): void => {
+      this.interestReturnTimer = -1;
+      this.resetInterestChevron();
+    }, 320);
+    this.appealReturnTimer = setTimeout((): void => {
+      this.appealReturnTimer = -1;
+      this.resetAppealChevron();
+    }, 320);
+  }
+
+  private playInterestChevronAnim(): void {
+    if (this.interestChevronTimer >= 0) {
+      clearTimeout(this.interestChevronTimer);
+    }
+    if (this.interestReverseTimer >= 0) {
+      clearTimeout(this.interestReverseTimer);
+    }
+    this.interestChevronMorph = true;
+    this.interestChevronAnimActive = true;
+    this.interestChevronTimer = setTimeout((): void => {
+      this.interestChevronTimer = -1;
+      this.interestChevronAnimActive = false;
+    }, 420);
+  }
+
+  private playAppealChevronAnim(): void {
+    if (this.appealChevronTimer >= 0) {
+      clearTimeout(this.appealChevronTimer);
+    }
+    if (this.appealReverseTimer >= 0) {
+      clearTimeout(this.appealReverseTimer);
+    }
+    this.appealChevronMorph = true;
+    this.appealChevronAnimActive = true;
+    this.appealChevronTimer = setTimeout((): void => {
+      this.appealChevronTimer = -1;
+      this.appealChevronAnimActive = false;
+    }, 420);
+  }
+
+  private resetInterestChevron(): void {
+    if (!this.interestChevronMorph) {
+      return;
+    }
+    // 反向段：窗口保持，仅切回 chevron_right → if 分支重建并播反向交叉过渡。
+    this.interestChevronMorph = false;
+    this.interestChevronAnimActive = true;
+    this.interestReverseTimer = setTimeout((): void => {
+      this.interestReverseTimer = -1;
+      this.interestChevronAnimActive = false;
+      this.interestChevronLocked = false;
+    }, 420);
+  }
+
+  private resetAppealChevron(): void {
+    if (!this.appealChevronMorph) {
+      return;
+    }
+    this.appealChevronMorph = false;
+    this.appealChevronAnimActive = true;
+    this.appealReverseTimer = setTimeout((): void => {
+      this.appealReverseTimer = -1;
+      this.appealChevronAnimActive = false;
+      this.appealChevronLocked = false;
+    }, 420);
+  }
 
   private visibilityOptions: string[] = [
     'public',
@@ -290,15 +433,41 @@ export struct PrivacySettingsPage {
                     .layoutWeight(1)
                     .alignItems(HorizontalAlign.Start);
 
-                    Text('›')
-                      .fontSize(18).fontFamily($r('app.string.font_family'))
-                      .fontColor($r('app.color.text_secondary'));
+                    if (this.interestChevronAnimActive) {
+                      SymbolGlyph(this.interestChevronMorph
+                        ? $r('sys.symbol.chevron_right_circle')
+                        : $r('sys.symbol.chevron_right'))
+                        .fontSize(18)
+                        .fontColor([$r('app.color.text_secondary')])
+                        .symbolEffect(new ReplaceSymbolEffect(), true)
+                    } else {
+                      SymbolGlyph(this.interestChevronMorph
+                        ? $r('sys.symbol.chevron_right_circle')
+                        : $r('sys.symbol.chevron_right'))
+                        .fontSize(18)
+                        .fontColor([$r('app.color.text_secondary')])
+                    }
                   }
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 16, bottom: 16 })
                   .backgroundColor($r('app.color.card_bg'))
                   .onClick(() => {
-                    this.getUIContext().getRouter().pushUrl({ url: 'pages/InterestTagsPage' });
+                    if (this.interestChevronLocked) {
+                      return;
+                    }
+                    this.interestChevronLocked = true;
+                    this.playInterestChevronAnim();
+                    if (this.interestChevronActionTimer >= 0) {
+                      clearTimeout(this.interestChevronActionTimer);
+                    }
+                    this.interestChevronActionTimer = setTimeout((): void => {
+                      this.interestChevronActionTimer = -1;
+                      this.getUIContext().getRouter().pushUrl({ url: 'pages/InterestTagsPage' });
+                    }, 260);
+                    // 导航锁覆盖到转场结束（900ms）再释放，杜绝转场中二次点击双跳。
+                    setTimeout((): void => {
+                      this.interestChevronLocked = false;
+                    }, 900);
                   });
 
                   Divider().color($r('app.color.divider')).margin({ left: 16 });
@@ -317,15 +486,41 @@ export struct PrivacySettingsPage {
                     .layoutWeight(1)
                     .alignItems(HorizontalAlign.Start);
 
-                    Text('›')
-                      .fontSize(18).fontFamily($r('app.string.font_family'))
-                      .fontColor($r('app.color.text_secondary'));
+                    if (this.appealChevronAnimActive) {
+                      SymbolGlyph(this.appealChevronMorph
+                        ? $r('sys.symbol.chevron_right_circle')
+                        : $r('sys.symbol.chevron_right'))
+                        .fontSize(18)
+                        .fontColor([$r('app.color.text_secondary')])
+                        .symbolEffect(new ReplaceSymbolEffect(), true)
+                    } else {
+                      SymbolGlyph(this.appealChevronMorph
+                        ? $r('sys.symbol.chevron_right_circle')
+                        : $r('sys.symbol.chevron_right'))
+                        .fontSize(18)
+                        .fontColor([$r('app.color.text_secondary')])
+                    }
                   }
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 16, bottom: 16 })
                   .backgroundColor($r('app.color.card_bg'))
                   .onClick(() => {
-                    this.getUIContext().getRouter().pushUrl({ url: 'pages/PrivacyPage' });
+                    if (this.appealChevronLocked) {
+                      return;
+                    }
+                    this.appealChevronLocked = true;
+                    this.playAppealChevronAnim();
+                    if (this.appealChevronActionTimer >= 0) {
+                      clearTimeout(this.appealChevronActionTimer);
+                    }
+                    this.appealChevronActionTimer = setTimeout((): void => {
+                      this.appealChevronActionTimer = -1;
+                      this.getUIContext().getRouter().pushUrl({ url: 'pages/PrivacyPage' });
+                    }, 260);
+                    // 导航锁覆盖到转场结束（900ms）再释放，杜绝转场中二次点击双跳。
+                    setTimeout((): void => {
+                      this.appealChevronLocked = false;
+                    }, 900);
                   });
                 }
                 .width('100%')

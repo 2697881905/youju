@@ -140,11 +140,14 @@ function isAuthEndpoint(path: string): boolean {
     path.indexOf('/users/huawei/') >= 0;
 }
 
+// LLM 接口长超时覆盖：qwen 全文+多块输出实测 >10 秒（默认 readTimeout 10000 前端先断）。
 interface RequestTimeout {
   connect?: number;
   read?: number;
 }
 
+// opts.timeout 可覆盖默认 10 秒超时：LLM 接口（structure-draft/polish/suggest-tags）
+// 上游 qwen 全文+多块输出实测 >10 秒，前端先超时会永远拿不到 200 结果（后端日志 ×12 实证）。
 async function request<T>(method: string, path: string, body?: Object, extraHeaders?: Record<string, string>, timeout?: RequestTimeout): Promise<T> {
   const url = BASE_URL + path;
   const req = http.createHttp();
@@ -220,7 +223,7 @@ async function request<T>(method: string, path: string, body?: Object, extraHead
 
 interface ApiClient {
   get: <T>(path: string) => Promise<T>;
-  post: <T>(path: string, body?: Object) => Promise<T>;
+  post: <T>(path: string, body?: Object, timeout?: RequestTimeout) => Promise<T>;
   put: <T>(path: string, body?: Object) => Promise<T>;
   del: <T>(path: string, headers?: Record<string, string>, timeout?: RequestTimeout) => Promise<T>;
   patch: <T>(path: string, body?: Object) => Promise<T>;
@@ -228,7 +231,8 @@ interface ApiClient {
 
 export const api: ApiClient = {
   get: <T>(path: string): Promise<T> => request<T>(http.RequestMethod.GET, path),
-  post: <T>(path: string, body?: Object): Promise<T> => request<T>(http.RequestMethod.POST, path, body),
+  post: <T>(path: string, body?: Object, timeout?: RequestTimeout): Promise<T> =>
+    request<T>(http.RequestMethod.POST, path, body, undefined, timeout),
   put: <T>(path: string, body?: Object): Promise<T> => request<T>(http.RequestMethod.PUT, path, body),
   del: <T>(path: string, headers?: Record<string, string>, timeout?: RequestTimeout): Promise<T> =>
     request<T>(http.RequestMethod.DELETE, path, undefined, headers, timeout),
@@ -1435,6 +1439,8 @@ export interface AiDraftResult {
   genre: string;
   // 推荐骨架 key（review_score / pitfall_case / tutorial_path / debate_side / insight）。
   template: string;
+  // 因格式/类型不符被服务端清洗循环丢弃的原始块数（C-601 下发）；可选字段，旧响应兼容，缺省视为 0。
+  droppedBlocks?: number;
 }
 
 export interface AiSuggestTagsResult {
@@ -1488,7 +1494,7 @@ export async function aiAssistEnabled(): Promise<boolean> {
 // 挑不出（全部无效）抛 Error，调用方静默降级（推荐是增益不是依赖）。
 export function aiSuggestTags(content: string, genre: string, excludeTags: string[]): Promise<AiSuggestTagsResult> {
   const body: AiSuggestTagsRequest = { content: content, genre: genre, excludeTags: excludeTags };
-  return api.post<AiSuggestTagsResult>('/v1/ai/suggest-tags', body);
+  return api.post<AiSuggestTagsResult>('/v1/ai/suggest-tags', body, { read: 60000 });
 }
 
 // POST /v1/ai/search-rescue：搜索空结果救援。把查询改写成「库里搜得到」的短词；
@@ -1502,12 +1508,12 @@ export function aiSearchRescue(keyword: string): Promise<AiSearchRescueResult> {
 // 失败抛 Error；调用方弹「新旧对照」预览，作者确认后才覆盖输入框。
 export function aiPolishDraft(title: string, content: string, genre: string, maxContent: number): Promise<AiPolishDraftResult> {
   const body: AiPolishDraftRequest = { title: title, content: content, genre: genre, maxContent: maxContent };
-  return api.post<AiPolishDraftResult>('/v1/ai/polish-draft', body);
+  return api.post<AiPolishDraftResult>('/v1/ai/polish-draft', body, { read: 60000 });
 }
 
 // POST /v1/ai/structure-draft：正文整理结构化，返回合法 V2/V3 文档草稿。
 // zone 决定体裁候选集：insight 收窄到 4 类干货体裁；life 服务端直接拒绝（前端不该调）。
 export function aiStructureDraft(content: string, genre: string, zone: FeedZone): Promise<AiDraftResult> {
   const body: AiDraftRequest = { content: content, genre: genre, zone: zone };
-  return api.post<AiDraftResult>('/v1/ai/structure-draft', body);
+  return api.post<AiDraftResult>('/v1/ai/structure-draft', body, { read: 60000 });
 }

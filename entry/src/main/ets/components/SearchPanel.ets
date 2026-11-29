@@ -1,35 +1,29 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { listSearchHistory, clearSearchHistory, listHotKeywords, listSearchSuggest } from '../services/api';
 import { safeShowToast } from '../utils/toast';
 import { GlassPanel } from '../design/components/GlassPanel';
 import { Pressable } from '../design/motion/Pressable';
 import { IconButton } from '../design/components/IconButton';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { ColorTokens } from '../design/tokens/color';
 import { IconTokens } from '../design/tokens/icon';
 import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
-import { FloatingTopButtonMaterialModifier, isSystemMaterialActive, isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
-import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType } from '@kit.UIDesignKit';
+import { TitleBarThickMaterialModifier } from '../utils/immersiveMaterial';
+import { EmptyState } from '../design/components/EmptyState';
+import { buildPageTitleBarOptions, GlassBarInsetRow, HDS_BACK_SLOT_END_VP, HDS_MENU_SLOT_END_VP } from '../design/components/HdsGlassBackSurface';
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type {
   HdsNavigationTitleBarOptions,
-  TitleBarContentOptions,
-  TitleBarStyleOptions,
-  SystemMaterialParams,
-  ScrollEffectOptions,
   HdsNavigationBackButtonItemOptions,
+  HdsNavigationMenuItemOptions,
   HdsNavigationIconOptions,
-  HdsTitleBarContentStyle,
-  HdsNavigationIconItemStyle,
 } from '@kit.UIDesignKit';
 
 // 搜索框 / 返回按钮的标准控件高度：与系统搜索栏一致。
 // 原生 Search 不显式定高时整体偏高（且返回按钮会跟着放大），故统一收敛到标准值。
 const SEARCH_FIELD_HEIGHT: number = 40;
-// 官方返回键占 16~56vp（40vp 圆 + 16vp 左内缩）；stackBuilder 那行是全宽的且 z 序在返回键之上，
-// 不留开就会吃掉它的点击（配方同 SearchResultPage / 基准 §7.6.31）
-const HDS_BACK_SLOT_END_VP: number = 64;
 
 // 首页内的搜索探索页：玻璃工具栏 + 最近搜索 + 双列热搜。
 // 选项胶囊/格子复用首页「推荐/关注」分段栏的 outlined 风格：透明底 + 细边框 + 大圆角 + 无阴影。
@@ -39,13 +33,16 @@ const HDS_BACK_SLOT_END_VP: number = 64;
 export struct SearchPanel {
   onKeywordSelect: (keyword: string) => void = (keyword: string) => {};
   onCancel: () => void = () => {};
+  // 宿主每次重新显示本面板（NavDestination.onShown）自增，触发最近搜索/热搜重拉：
+  // 结果页是 router 覆盖，返回时本组件保活不重建，aboutToAppear 不会再跑。
+  // @Watch 只在值变化时回调，首帧不重复加载（aboutToAppear 已加载一次）。
+  @Prop @Watch('onReloadTick') reloadTick: number = 0;
 
   // 全屏沉浸式布局下标题栏不代为避让状态栏：由标题栏 Builder 手动下移
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
-  // 系统材质修饰器（沉浸光感）：标题栏内的搜索框、返回与搜索按钮共用（低版本自动跳过）。
-  // 用带投影的一份：这条工具栏驻留自带留白的 Navigation 标题栏，不会被 HdsNavigation
-  // 那种窄行裁切，而纯白画布上无投影的材质表面只差 2 级灰度，浮不起来。
-  private titleBarMaterial: FloatingTopButtonMaterialModifier = new FloatingTopButtonMaterialModifier();
+  // 搜索框的系统材质修饰器（沉浸光感）：THICK 档（复用分段栏配方，带影 + 光效），
+  // 是组件级材质里最接近栏级玻璃珠的一档；低版本自动跳过。
+  private titleBarMaterial: TitleBarThickMaterialModifier = new TitleBarThickMaterialModifier();
   // 内容区滚动源（交给 HdsNavigation.bindToScrollable 驱动栏体渐变模糊）：没有它栏后拿不到
   // 内容可采样，浅色画布上材质表面只差 2~3 级看不出（配方同 SearchResultPage.ets:410）。
   private panelScroller: Scroller = new Scroller();
@@ -56,6 +53,20 @@ export struct SearchPanel {
   @State hotList: string[] = [];
   @State loadingState: boolean = true;
   @State inputFocused: boolean = false; // 输入框聚焦（键盘弹出）时隐藏历史/热词，避免与联想卡粘连
+  // 返回圆钮形态动画（design §3.4 两段窗口）：chevron_left ↔ chevron_left_circle（各 420ms），
+  // 点击锁跨正反两段，返回延后 260ms
+  @State backAnimActive: boolean = false;
+  @State backMorph: boolean = false;
+  // 搜索提交按钮的形态动画窗口（2026-11-26 用户要求样式材质尺寸全部复用首页搜索圆钮）：
+  // magnifyingglass → magnifyingglass_circle（首页同源形态切换），420ms 单段窗口后导航
+  //（信封教训：同批次跳页吞动画，须窗口结束再走宿主回调）。
+  @State submitAnimActive: boolean = false;
+  @State submitMorph: boolean = false;
+  private submitNavTimer: number = 0;
+  private backTapLocked: boolean = false;
+  private backNavTimer: number = 0;
+  private backForwardTimer: number = 0;
+  private backReverseTimer: number = 0;
   private suggestTimer: number = 0; // 联想防抖句柄
 
   // 卸载时清掉在途的防抖：否则回调会在已销毁的组件上写 suggestions，
@@ -65,9 +76,31 @@ export struct SearchPanel {
       clearTimeout(this.suggestTimer);
       this.suggestTimer = 0;
     }
+    // 形态动画定时器：销毁后回调不再写已销毁实例的状态
+    if (this.submitNavTimer !== 0) {
+      clearTimeout(this.submitNavTimer);
+      this.submitNavTimer = 0
+    }
+    if (this.backNavTimer !== 0) {
+      clearTimeout(this.backNavTimer);
+      this.backNavTimer = 0;
+    }
+    if (this.backForwardTimer !== 0) {
+      clearTimeout(this.backForwardTimer);
+      this.backForwardTimer = 0;
+    }
+    if (this.backReverseTimer !== 0) {
+      clearTimeout(this.backReverseTimer);
+      this.backReverseTimer = 0;
+    }
   }
 
   aboutToAppear(): void {
+    this.loadData();
+  }
+
+  // 重新显示（从结果页返回）：只刷新最近搜索/热搜，不动输入框与在途防抖等用户状态
+  private onReloadTick(): void {
     this.loadData();
   }
 
@@ -82,6 +115,27 @@ export struct SearchPanel {
     } finally {
       this.loadingState = false;
     }
+  }
+
+  // 提交按钮点击：先播 420ms 形态替换（magnifyingglass→circle，首页搜索圆钮同源动画），
+  // 窗口结束再走 doSearch 原链（校验→宿主 onKeywordSelect）；空关键词直接提示不播动画。
+  // 窗口内只认第一次点击（防连点叠加动画与重复导航）。
+  private onSearchClick(): void {
+    if (this.keyword.trim() === '') {
+      safeShowToast(this.getUIContext(), { message: '请输入搜索内容' });
+      return;
+    }
+    if (this.submitAnimActive) {
+      return;
+    }
+    this.submitAnimActive = true;
+    this.submitMorph = true;
+    this.submitNavTimer = setTimeout((): void => {
+      this.submitAnimActive = false;
+      this.submitMorph = false;
+      this.submitNavTimer = 0;
+      this.doSearch();
+    }, 420);
   }
 
   private doSearch(): void {
@@ -122,13 +176,37 @@ export struct SearchPanel {
     return this.hotList.slice(0, 10);
   }
 
-  private hotGridHeight(): number {
-    const rows: number = Math.ceil(this.visibleHotKeywords().length / 2);
-    if (rows === 0) {
-      return 0;
-    }
-    return rows * LayoutTokens.segmentedHeight + (rows - 1) * SpaceTokens.sm;
+  // 整页空态：无历史、无热词、无联想、非加载、未聚焦输入。命中时由 HdsNavigation 的
+  // overlay 把提示放在屏幕物理中心（而不是 Scroll 内容流的顶部）。
+  private isPageEmpty(): boolean {
+    return !this.loadingState && !this.inputFocused
+      && this.suggestions.length === 0
+      && this.historyList.length === 0
+      && this.visibleHotKeywords().length === 0;
   }
+
+  // 整页空态覆盖层：overlay 默认按内容尺寸居中于组件（= 屏幕物理中心）。
+  // 必须是 None（不是 Transparent）：Transparent 仍让覆盖层参与命中，会整片盖住标题栏，
+  // 导致点搜索框/返回键无反应（用户实测）；None 表示自身与子节点都不参与命中测试，
+  // 事件直接穿透到底层 Scroll 与标题栏槽位。
+  @Builder
+  private emptyOverlay(): void {
+    if (this.isPageEmpty()) {
+      Column() {
+        EmptyState({
+          iconSymbol: $r('sys.symbol.magnifyingglass'),
+          title: '暂时没有热门搜索',
+          message: '稍后再来看看大家在搜什么',
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .hitTestBehavior(HitTestMode.None)
+    }
+  }
+
 
   // 输入防抖拉取联想（300ms；失败/无结果静默清空）
   private debounceSuggest(value: string): void {
@@ -188,7 +266,7 @@ export struct SearchPanel {
       // 沉浸光感：标题栏内由系统材质接管搜索框表面（低版本自动跳过，保留系统默认样式）
       .attributeModifier(this.titleBarMaterial)
       .onChange((v: string): void => {
-        // 必须回写 keyword：搜索按钮是标题栏里的独立 Button，走 doSearch() 读 this.keyword，
+        // 必须回写 keyword：搜索提交钮是标题栏 content.menu 圆钮，走 doSearch() 读 this.keyword，
         // 不再由 Search 自带的 searchButton 触发 onSubmit 传值（那样只有回车一条路能拿到关键词）。
         // 清除 × 也经这里把 keyword 收回空串。
         this.keyword = v;
@@ -202,34 +280,19 @@ export struct SearchPanel {
       .onBlur((): void => { this.handleInputFocus(false); })
   }
 
-  // 搜索按钮：与返回键同构的原生 Button，驻留标题栏（沉浸光感官方生效区）挂同一块材质，
-  // interactive 形变由系统承担。低版本门禁不通过 → 回退描边胶囊（与分段栏 outlined 同款）。
-  @Builder
-  private searchSubmitButton(): void {
-    Button('搜索', { type: ButtonType.Normal, stateEffect: true })
-      .fontSize(TypeTokens.callout.size)
-      .fontWeight(TypeTokens.headline.weight)
-      .fontColor(ColorTokens.brand)
-      .height(SEARCH_FIELD_HEIGHT)
-      .padding({ left: SpaceTokens.md, right: SpaceTokens.md })
-      // 视觉与搜索框同高，触控热区仍保持 44（与全局 minTouchTarget 一致）
-      .responseRegion({
-        x: (SEARCH_FIELD_HEIGHT - LayoutTokens.minTouchTarget) / 2,
-        y: (SEARCH_FIELD_HEIGHT - LayoutTokens.minTouchTarget) / 2,
-        width: LayoutTokens.minTouchTarget,
-        height: LayoutTokens.minTouchTarget,
-      })
-      .backgroundColor(Color.Transparent)
-      // 材质生效时自绘描边让位（否则与材质叠成第二圈描边，见教程案例 4）
-      .border({
-        width: isSystemMaterialActive() ? 0 : LayoutTokens.glassBorderWidth,
-        color: ColorTokens.barBorder,
-        style: BorderStyle.Solid,
-      })
-      .borderRadius(RadiusTokens.lg)
-      .attributeModifier(this.titleBarMaterial)
-      .accessibilityText('搜索')
-      .onClick((): void => { this.doSearch(); })
+  // 提交钮：走官方 content.menu 圆钮（与返回键同属栏级材质通道，40vp 圆 + 折射玻璃珠），
+  // 点击形态动画 magnifyingglass ↔ magnifyingglass_circle 由 options 重建触发——官方槽无
+  // if 分支，submitMorph/submitAnimActive 变化使 build() 重跑、本方法重新求值、槽重新挂载播放。
+  private searchMenuItems(): Array<HdsNavigationMenuItemOptions> {
+    const content: HdsNavigationIconOptions = {
+      icon: new SymbolGlyphModifier(this.submitMorph
+        ? $r('sys.symbol.magnifyingglass_circle') : $r('sys.symbol.magnifyingglass'))
+        .fontSize(24).fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.submitAnimActive),
+      label: '搜索',
+      action: (): void => { this.onSearchClick(); },
+    };
+    return [{ content: content }];
   }
 
   // 选项胶囊：首页分段栏 outlined 同款（透明底 + 细边框 + 大圆角 + 无阴影），高度与分段栏一致
@@ -261,28 +324,45 @@ export struct SearchPanel {
     }
   }
 
-  // 标题栏总高：状态栏 + 上下内边距（各 xs 4）+ 标准控件高度
-  private searchTitleBarHeight(): number {
-    return this.statusBarHeight + SpaceTokens.xs * 2 + SEARCH_FIELD_HEIGHT;
+  // 返回点击唯一实现：官方返回键的 back 与 customBackIcon.action 共用本方法引用。
+  // 形态动画两段窗口：chevron_left ↔ chevron_left_circle（各 420ms），点击锁跨正反两段，
+  // 返回延后 260ms。
+  private onSearchPanelBack(): void {
+    // 防连点：只认第一次，避免重复 onCancel 与动画叠加
+    if (this.backTapLocked) {
+      return;
+    }
+    this.backTapLocked = true;
+    this.backMorph = true;
+    this.backAnimActive = true;
+    this.backNavTimer = setTimeout((): void => {
+      this.onCancel();
+    }, 260);
+    this.backForwardTimer = setTimeout((): void => {
+      this.backMorph = false;
+    }, 420);
+    this.backReverseTimer = setTimeout((): void => {
+      this.backAnimActive = false;
+      this.backTapLocked = false;
+    }, 840);
   }
 
-  // 标题栏：官方返回键（backIcon，见 searchTitleBarOptions）+ 系统原生搜索框 + 独立搜索按钮。
-  // 修复（测试反馈「搜索面板顶部未做沉浸光感适配」）：返回钮由自绘 Button 改为 HdsNavigation
-  // 官方 backIcon（40vp 玻璃圆，配方同 SearchResultPage）——深色实测自绘钮 35 vs 官方圆 31，
-  // 两者材质链路不同源；工具行左内缩 HDS_BACK_SLOT_END_VP 让开官方返回键的点击热区（z 序更高）。
-  // 搜索框/搜索按钮材质与触控行为保持不变。
+  // 标题栏：官方返回键（backIcon，见 searchTitleBarOptions）+ 系统原生搜索框；提交钮由官方
+  // content.menu 圆钮承接（与返回键同一栏级材质通道）。修复（测试反馈「搜索面板顶部未做
+  // 沉浸光感适配」）：返回钮由自绘 Button 改为 HdsNavigation 官方 backIcon（40vp 玻璃圆，
+  // 配方同 SearchResultPage）——深色实测自绘钮 35 vs 官方圆 31，两者材质链路不同源；
+  // 工具行左右内缩让开官方返回键/菜单圆钮的点击热区（z 序更高）。
   @Builder
   private searchTitleBar(): void {
-    Row({ space: SpaceTokens.inline }) {
+    Row() {
       this.searchInput()
-      this.searchSubmitButton()
     }
     .width('100%')
     .height('100%')
     .alignItems(VerticalAlign.Center)
     .padding({
       left: HDS_BACK_SLOT_END_VP,
-      right: SpaceTokens.sm,
+      right: HDS_MENU_SLOT_END_VP,
     })
   }
 
@@ -290,63 +370,49 @@ export struct SearchPanel {
   // MINI + 官方 backIcon（返回行为走 onCancel）+ stackBuilder 工具行（搜索框+搜索按钮）
   // + 栏级 EXQUISITE 沉浸光感（官方生效区，材质出图）。
   private searchTitleBarOptions(): HdsNavigationTitleBarOptions {
-    const immersive: boolean = isImmersiveLightSenseSupported();
-    // 滚动模糊类型与结果页同口径：低版本（无沉浸光感）回退 GRADIENT_BLUR，
-    // 之前写死 IMMERSIVE_GRADIENT_BLUR 没有门禁，是与结果页的一处差异。
-    const scrollEffect: ScrollEffectOptions = {
-      enableScrollEffect: true,
-      scrollEffectType: immersive ? ScrollEffectType.IMMERSIVE_GRADIENT_BLUR : ScrollEffectType.GRADIENT_BLUR,
-      blurEffectiveStartOffset: LengthMetrics.vp(0),
-      blurEffectiveEndOffset: LengthMetrics.vp(32),
-    };
-    const content: TitleBarContentOptions = {
-      stackBuilder: (): void => { this.searchTitleBar(); },
-    };
-    // backIcon 带 action 槽 → 返回行为原样保留（onCancel），触控与无障碍由官方组件承担
-    const backContent: HdsNavigationIconOptions = {
-      icon: resolveActionIcon('back'),
+    // 返回键保留自写 SymbolGlyphModifier 形态动画通道（chevron_left↔circle 两段窗口），
+    // 经工厂 customBackIcon 槽原样写入；action 与 back 指向同一方法引用（防行为漂移）。
+    const customBackIcon: HdsNavigationBackButtonItemOptions = {
+      // 官方槽无 if 分支：morph 驱动 icon 换资源、animActive 只作 Replace 开关；
+      // 420ms 仅切 morph（窗口内重建播放反向），840ms 才关 animActive。
+      icon: new SymbolGlyphModifier(
+        this.backMorph ? resolveActionIconMorph('back') : resolveActionIcon('back'))
+        .fontSize(24).fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.backAnimActive),
       label: '返回',
-      action: (): void => { this.onCancel(); },
+      action: (): void => { this.onSearchPanelBack(); },
     };
-    const backIcon: HdsNavigationBackButtonItemOptions = backContent;
-    content.backIcon = backIcon;
-    const style: TitleBarStyleOptions = {
-      scrollEffectOpts: scrollEffect,
-      originalStyle: {
-        backgroundStyle: { backgroundColor: Color.Transparent },
-        // 返回键图标色：HDS 默认按「栏压在 hero 媒体上」给白色（基准 §36），本面板栏下是
-        // 浅色画布——白色箭头浅色模式下不可见（2026-11-25 用户实报）。点名 primary（品牌
-        // 蓝深浅色 token，与 SearchResultPage/ChatView 同款），深浅色双模式可见。
-        contentStyle: {
-          backIconStyle: { iconColor: ColorTokens.primary } as HdsNavigationIconItemStyle,
-        } as HdsTitleBarContentStyle,
-      },
-    };
-    if (immersive) {
-      style.systemMaterialEffect = {
-        materialType: HDS_MATERIAL_TYPE_IMMERSIVE,
-        materialLevel: HDS_MATERIAL_LEVEL_EXQUISITE,
-      } as SystemMaterialParams;
-    }
-    const options: HdsNavigationTitleBarOptions = {
-      content: content,
-      style: style,
+    // 三件套迁工厂：scrollEffect（blurEffectiveEndOffset 32 与工厂默认同值）、backIconStyle
+    // primary、低版本 GRADIENT_BLUR 门禁、EXQUISITE 栏级材质均由工厂产出。搜索框材质走
+    // immersiveMaterial.ets 的 THICK 档（标题栏子树内）；提交钮经 menuItems 走官方圆钮。
+    // 穿底：内容从窗口原点起算，滚动内容进到栏体之后被栏级材质采样；让位由 Scroll 首行
+    // GlassBarInsetRow 承担。
+    return buildPageTitleBarOptions({
+      back: (): void => { this.onSearchPanelBack(); },
+      stackBuilder: (): void => { this.searchTitleBar(); },
+      customBackIcon: customBackIcon,
+      menuItems: this.searchMenuItems(),
       avoidLayoutSafeArea: true,
-      // 内容从栏下开始、不穿底（与结果页同口径）：联想/历史卡片是白色表面，穿底无收益
-      enableComponentSafeArea: true,
-    };
-    return options;
+      enableComponentSafeArea: false,
+    });
   }
 
   build() {
     // 根容器：HdsNavigation（沉浸光感官方生效区，见 searchTitleBarOptions）——标题栏走
-    // titleBar(options)，状态栏避让由栏体承担（avoidLayoutSafeArea）；内容区从栏下开始。
+    // titleBar(options)，状态栏避让由栏体承担（avoidLayoutSafeArea）；内容区穿底（enableComponentSafeArea: false），
+    // 让位由 Scroll 首行 GlassBarInsetRow 承担，滚动内容可进到栏体之后。
     // 内容区包进 Scroll 并经 bindToScrollable 挂给栏体：为栏体引入可采样滚动源
     // （结果页配方，SearchResultPage.ets:409-410——没有它，栏后拿不到内容可采样，
     // 浅色画布上材质表面只差 2~3 级看不出）。
     HdsNavigation() {
+      // 空态覆盖层必须与 Scroll 并列才能物理居中：overlay 通道实测会整片吞掉触摸，
+      // 导致标题栏里点搜索框/返回键无反应。
+      Stack() {
       Scroll(this.panelScroller) {
       Column() {
+        // 穿底让位行：必须位于 Scroll 内容最外层 Column 的第一行（两态共用），
+        // 放在 Scroll 之外会让视口从栏下才开始，内容永远滚不进栏后。
+        GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
         if (this.loadingState) {
         Column() {
           LoadingProgress().width(IconTokens.empty).height(IconTokens.empty)
@@ -433,62 +499,62 @@ export struct SearchPanel {
               .padding(SpaceTokens.md)
             }
 
-            Column({ space: SpaceTokens.md }) {
-              Text('大家都在搜')
-                .fontSize(TypeTokens.headline.size).fontFamily(TypeTokens.fontFamilySerif)
-                .fontWeight(TypeTokens.headline.weight)
-                .fontColor(ColorTokens.primary)
-              if (this.visibleHotKeywords().length === 0) {
-                Text('暂时没有热门搜索')
-                  .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-                  .fontColor(ColorTokens.secondary)
-              } else {
-                Grid() {
+            // 整页空态由 HdsNavigation 的 .overlay 承担（屏幕物理中心）；此处只渲染有热词时的区块。
+            if (this.visibleHotKeywords().length > 0) {
+              Column({ space: SpaceTokens.md }) {
+                Text('大家都在搜')
+                  .fontSize(TypeTokens.headline.size).fontFamily(TypeTokens.fontFamilySerif)
+                  .fontWeight(TypeTokens.headline.weight)
+                  .fontColor(ColorTokens.primary)
+                // 平铺两列（与最近搜索同构）：不用 Grid —— 嵌套可滚容器会吞掉「内容高度
+                // == 容器高度、无滚动量」时的垂直拖动，整页只剩外层 Scroll 一个滚动容器。
+                Flex({
+                  wrap: FlexWrap.Wrap,
+                  justifyContent: FlexAlign.Start,
+                  space: { main: LengthMetrics.vp(SpaceTokens.sm), cross: LengthMetrics.vp(SpaceTokens.sm) },
+                }) {
                   ForEach(this.visibleHotKeywords(), (kw: string, idx: number) => {
-                    GridItem() {
-                      Pressable({
-                        fillWidth: true,
-                        visualHeight: LayoutTokens.segmentedHeight,
-                        touchTargetHeight: LayoutTokens.minTouchTarget,
-                        action: (): void => { this.onKeywordSelect(kw); },
-                      }) {
-                        // 热搜格子：分段栏 outlined 同款（透明底 + 细边框 + 大圆角 + 无阴影）
-                        Row({ space: SpaceTokens.sm }) {
-                          Text(String(idx + 1))
-                            .width(18)
-                            .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-                            .fontWeight(TypeTokens.headline.weight)
-                            .fontColor(this.rankColor(idx))
-                          Text(kw)
-                            .layoutWeight(1)
-                            .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-                            .fontWeight(TypeTokens.callout.weight)
-                            .fontColor(ColorTokens.primary)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        }
-                        .width('100%')
-                        .height(LayoutTokens.segmentedHeight)
-                        .padding({ left: SpaceTokens.md, right: SpaceTokens.sm })
-                        .backgroundColor(Color.Transparent)
-                        .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
-                        .borderRadius(RadiusTokens.lg)
-                        .alignItems(VerticalAlign.Center)
+                    // Column 只承载宽度：Pressable 是自定义组件，不能直接链通用属性 .width()。
+                    Column() {
+                    Pressable({
+                      fillWidth: true,
+                      visualHeight: LayoutTokens.segmentedHeight,
+                      touchTargetHeight: LayoutTokens.minTouchTarget,
+                      action: (): void => { this.onKeywordSelect(kw); },
+                    }) {
+                      // 热搜格子：分段栏 outlined 同款（透明底 + 细边框 + 大圆角 + 无阴影）
+                      Row({ space: SpaceTokens.sm }) {
+                        Text(String(idx + 1))
+                          .width(18)
+                          .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
+                          .fontWeight(TypeTokens.headline.weight)
+                          .fontColor(this.rankColor(idx))
+                        Text(kw)
+                          .layoutWeight(1)
+                          .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
+                          .fontWeight(TypeTokens.callout.weight)
+                          .fontColor(ColorTokens.primary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
                       }
+                      .width('100%')
+                      .height(LayoutTokens.segmentedHeight)
+                      .padding({ left: SpaceTokens.md, right: SpaceTokens.sm })
+                      .backgroundColor(Color.Transparent)
+                      .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
+                      .borderRadius(RadiusTokens.lg)
+                      .alignItems(VerticalAlign.Center)
                     }
+                    }
+                    // 两列等宽：扣除一列间距后对半分（SpaceTokens.sm = 8vp）
+                    .width('calc((100% - 8vp) / 2)')
                   }, (kw: string, idx: number) => 'hot-' + idx.toString() + '-' + kw)
                 }
-                .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-                .columnsTemplate('1fr 1fr')
-                .columnsGap(SpaceTokens.sm)
-                .rowsGap(SpaceTokens.sm)
                 .width('100%')
-                .height(this.hotGridHeight())
-                .scrollBar(BarState.Off)
               }
+              .width('100%')
+              .padding(SpaceTokens.md)
             }
-            .width('100%')
-            .padding(SpaceTokens.md)
           }
           .width('100%')
           .justifyContent(FlexAlign.Start)
@@ -500,12 +566,37 @@ export struct SearchPanel {
       }
       }
       .width('100%')
+      // 视口必须撑满整个内容区：不写 height 时 Scroll 高度收缩到内容高度，下方空白不属于
+      // Scroll，手指落在空白处就完全不动（用户实测「只有最近搜索/热搜区域能滚」）。
+      .height('100%')
+      .align(Alignment.Top)
       }
       // 画布色铺满 Scroll 视口（内容不足一屏时视口下部不露透底）
       .backgroundColor(ColorTokens.canvas)
-      // 滚动容器自身的越界回弹交给热搜 Grid（alwaysEnabled Spring）承担，外层不再叠加
-      .edgeEffect(EdgeEffect.None)
+      // 页面唯一滚动容器：内容区无嵌套可滚组件，垂直拖动在任意位置都作用于本 Scroll。
+      // 必须是 Spring（不是 None）：内容不足一屏时没有真实滚动量，只有回弹能给「拖得动」
+      // 的反馈；设 None 后整页在任何位置都完全不动（去掉嵌套 Grid 后实测「全部无法滚动」）。
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .scrollBar(BarState.Off)
+      // 整页空态：与 Scroll 并列的 Stack 覆盖层，撑满后垂直居中 = 屏幕物理中心。
+      // Transparent 放行点击（消息页空态同款，真机已验证）。
+      if (this.isPageEmpty()) {
+        Column() {
+          EmptyState({
+            iconSymbol: $r('sys.symbol.magnifyingglass'),
+            title: '暂时没有热门搜索',
+            message: '稍后再来看看大家在搜什么',
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+      }
+      .width('100%')
+      .height('100%')
     }
     .mode(NavigationMode.Stack)
     .titleBar(this.searchTitleBarOptions())
@@ -515,6 +606,7 @@ export struct SearchPanel {
     // 与结果页同构——HdsNavigation 自身不裁切（结果页同款属性），
     // 排除栏体裁切对材质渲染链路的干扰
     .clip(false)
+
     .width('100%')
     .height('100%')
   }

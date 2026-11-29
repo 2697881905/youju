@@ -55,6 +55,13 @@ export struct StructuredFlowView {
   // 打卡状态从 store 投影成一份「blockId#index,...」快照：
   // @Builder 的参数是值快照，直读这个 @State 才能让勾选立刻反映到行上。
   @State private checkedKeys: string = '';
+  // 辩论投票「已投」对勾两段窗口：正向切 checkmark_circle_fill、反向回普通 check。
+  @State voteCheckMorphChoice: string = '';
+  @State voteCheckAnimChoice: string = '';
+  // 点击锁：连续点只认第一次，防重复投票请求与动画叠加。
+  private voteTapLocked: boolean = false;
+  private voteCheckAnimTimer: number = -1;
+  private voteCheckReverseTimer: number = -1;
   private unsubscribeChecks: () => void = (): void => {};
 
   aboutToAppear(): void {
@@ -67,6 +74,38 @@ export struct StructuredFlowView {
   aboutToDisappear(): void {
     this.unsubscribeChecks();
     this.unsubscribeChecks = (): void => {};
+    if (this.voteCheckAnimTimer >= 0) {
+      clearTimeout(this.voteCheckAnimTimer);
+      this.voteCheckAnimTimer = -1;
+    }
+    if (this.voteCheckReverseTimer >= 0) {
+      clearTimeout(this.voteCheckReverseTimer);
+      this.voteCheckReverseTimer = -1;
+    }
+    this.voteCheckMorphChoice = '';
+    this.voteCheckAnimChoice = '';
+    this.voteTapLocked = false;
+  }
+
+  private playVoteCheckAnim(choice: string): void {
+    if (this.voteCheckAnimTimer >= 0) {
+      clearTimeout(this.voteCheckAnimTimer);
+    }
+    if (this.voteCheckReverseTimer >= 0) {
+      clearTimeout(this.voteCheckReverseTimer);
+    }
+    this.voteCheckMorphChoice = choice;
+    this.voteCheckAnimChoice = choice;
+    this.voteCheckAnimTimer = setTimeout((): void => {
+      this.voteCheckAnimTimer = -1;
+      // 反向段：窗口保持，仅切回基础对勾 → if 分支重建并播反向交叉过渡。
+      this.voteCheckMorphChoice = '';
+      this.voteCheckReverseTimer = setTimeout((): void => {
+        this.voteCheckReverseTimer = -1;
+        this.voteCheckAnimChoice = '';
+        this.voteTapLocked = false;
+      }, 420);
+    }, 420);
   }
 
   // 帖子 id 与信息流都是异步到达的 @Prop：换帖、详情回填都要重新拉一次进度，
@@ -518,17 +557,32 @@ export struct StructuredFlowView {
         Blank()
         Row({ space: 2 }) {
           if (this.myVote === choice) {
-            Image(resolveActionIcon('check'))
-              .width(13)
-              .height(13)
-              .fillColor(ColorTokens.icon)
+            if (this.voteCheckAnimChoice === choice) {
+              SymbolGlyph(this.voteCheckMorphChoice === choice
+                ? $r('sys.symbol.checkmark_circle_fill')
+                : resolveActionIcon('check'))
+                .fontSize(13)
+                .fontColor([ColorTokens.icon])
+                .symbolEffect(new ReplaceSymbolEffect(), true)
+            } else {
+              SymbolGlyph(resolveActionIcon('check'))
+                .fontSize(13)
+                .fontColor([ColorTokens.icon])
+            }
           }
           Text(this.myVote === choice ? '已投' : '投票')
             .fontSize(TypeTokens.caption.size)
             .fontFamily(TypeTokens.fontFamily)
             .fontColor(this.myVote === choice ? ColorTokens.brand : ColorTokens.secondary)
         }
-        .onClick((): void => { this.onVote(choice); })
+        .onClick((): void => {
+          if (this.voteTapLocked) {
+            return;
+          }
+          this.voteTapLocked = true;
+          this.playVoteCheckAnim(choice);
+          this.onVote(choice);
+        })
       }
       .width('100%')
     }
@@ -643,16 +697,10 @@ export struct StructuredFlowView {
             stepCheckStore.setChecked(this.checkInPostId, blockId, index, value);
           })
       } else {
-        Text(String(index + 1))
-          .width(24)
-          .height(24)
-          .fontSize(TypeTokens.caption.size)
-          .fontFamily(TypeTokens.fontFamily)
-          .fontWeight(600)
-          .fontColor(this.accentColor())
-          .backgroundColor(ColorTokens.elevated)
-          .borderRadius(RadiusTokens.pill)
-          .textAlign(TextAlign.Center)
+        // 核对清单口径：只读预览态也展示空心核对框（官方方形符号），不再用数字序号。
+        SymbolGlyph($r('sys.symbol.square'))
+          .fontSize(22)
+          .fontColor([ColorTokens.tertiary])
       }
       Text(item)
         .fontSize(TypeTokens.callout.size)

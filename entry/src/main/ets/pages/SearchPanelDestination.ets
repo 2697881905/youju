@@ -19,6 +19,7 @@ import { getMainNavStack } from '../utils/navigationTransition';
 import { CustomTransition } from '../utils/longTake/customNavigationUtils';
 import { LongTakeAnimationProperties, LongTakeParams } from '../utils/longTake/longTakeAnimationProperties';
 import { ColorTokens } from '../design/tokens/color';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 
 const TAG: string = 'SearchPanelDest';
 // 转场超时：超时由框架兜底结束，避免动画异常时页面卡住不放行
@@ -30,6 +31,8 @@ const PAGE_ROOT_ID: string = 'searchPanelRoot';
 export struct SearchPanelDestination {
   // 一镜到底可动画属性（@Observed：字段变化直接驱动本页重绘）
   @State longTakeAnimationProperties: LongTakeAnimationProperties = new LongTakeAnimationProperties();
+  // 重新显示信号：从结果页返回时本页保活不重建，靠每次 onShown 自增通知 SearchPanel 重拉数据
+  @State reloadTick: number = 0;
   private takeParams: LongTakeParams = new LongTakeParams();
   private pageId: string = '';
   private registered: boolean = false;
@@ -38,6 +41,10 @@ export struct SearchPanelDestination {
   private rootHeight_vp: number = 0;
 
   private back(): void {
+    // 搜索页返回（返回按钮 + 系统返回手势都走这里）：自增通用返回信号，
+    // 首页搜索钮在可见状态下反向复位（Navigation 内部 pop 不触发 Index.onPageShow，
+    // 必须由落点页显式补信号，否则首页搜索钮形态永久停在圆圈放大镜）。
+    bumpNavReturnSignal();
     const nav: NavPathStack | null = getMainNavStack();
     if (nav !== null) {
       nav.pop();
@@ -103,6 +110,7 @@ export struct SearchPanelDestination {
           SearchPanel({
             onKeywordSelect: (kw: string): void => { this.openResults(kw); },
             onCancel: (): void => { this.back(); },
+            reloadTick: this.reloadTick,
           })
         }
         .width('100%')
@@ -147,6 +155,10 @@ export struct SearchPanelDestination {
     })
     .onDisAppear(() => {
       CustomTransition.getInstance().unregisterNavParam(this.pageId);
+    })
+    // 每次页面重新显示（含从结果页返回）自增：驱动 SearchPanel 重拉最近搜索/热搜
+    .onShown((): void => {
+      this.reloadTick += 1;
     })
   }
 }

@@ -27,6 +27,10 @@
 // 本组件作为指示器使用，内部只有一颗空 TabContent，禁滑无副作用。
 
 import { HdsTabs } from '@kit.UIDesignKit';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
+
+// 符号点击动画播放窗口（design §2.2）：isActive 只作播放窗口，播一次即复位，否则下次不播。
+const SYMBOL_ANIM_WINDOW_MS: number = 420;
 
 /**
  * HdsMiniBarButton 浮动迷你栏按钮组件
@@ -67,6 +71,13 @@ export struct HdsMiniBarButton {
    * @default $r('sys.symbol.plus')
    */
   @Param iconResource: Resource = $r('sys.symbol.plus');
+
+  /**
+   * 图标动作名（ACTION_ICONS 键）。非空时走 C-ICON-MORPH@1 形态动画，
+   * 此时 iconResource 被忽略；为空则保持原 iconResource 静态渲染。
+   * @default ''
+   */
+  @Param iconName: string = '';
 
   /**
    * 图标大小
@@ -128,17 +139,102 @@ export struct HdsMiniBarButton {
    */
   @Param onButtonClick: (() => void) | undefined = undefined;
 
+  // ==================== 点击动画 ====================
+
+  /**
+   * 内置符号点击动画开关（默认图标通道生效；自定义内容槽无符号可播）
+   * @default true
+   */
+  @Param symbolAnim: boolean = true;
+
+  @Local iconAnimActive: boolean = false;
+  // 窗口内显示第二形态（C-ICON-MORPH@1），窗口结束还原为基础形态
+  @Local iconMorph: boolean = false;
+  private forwardTimer: number = -1;
+  private reverseTimer: number = -1;
+  // 点击锁（普通成员，不驱动 UI）：窗口内只认第一次点击，防重复回调与动画叠加
+  private tapLocked: boolean = false;
+
+  aboutToDisappear(): void {
+    if (this.forwardTimer !== -1) {
+      clearTimeout(this.forwardTimer);
+      this.forwardTimer = -1;
+    }
+    if (this.reverseTimer !== -1) {
+      clearTimeout(this.reverseTimer);
+      this.reverseTimer = -1;
+    }
+  }
+
+  // 两段窗口（C-ICON-MORPH-ROUNDTRIP@1）：正向段播放第二形态，420ms 后切回基础形态但保持窗口，
+  // 靠 if 分支重建播放反向 Replace；再 420ms 关窗口解锁。
+  private handlePress(): void {
+    if (this.tapLocked) {
+      return;
+    }
+    this.tapLocked = true;
+    if (this.forwardTimer !== -1) {
+      clearTimeout(this.forwardTimer);
+    }
+    if (this.reverseTimer !== -1) {
+      clearTimeout(this.reverseTimer);
+    }
+    if (!this.symbolAnim) {
+      if (this.onButtonClick) {
+        this.onButtonClick();
+      }
+      this.forwardTimer = setTimeout((): void => {
+        this.forwardTimer = -1;
+        this.tapLocked = false;
+      }, SYMBOL_ANIM_WINDOW_MS);
+      return;
+    }
+    this.iconMorph = true;
+    this.iconAnimActive = true;
+    if (this.onButtonClick) {
+      this.onButtonClick();
+    }
+    this.forwardTimer = setTimeout((): void => {
+      this.forwardTimer = -1;
+      // 反向段：仅切回基础形态，iconAnimActive 保持 true → 重建基础形态并播放反向交叉过渡
+      this.iconMorph = false;
+      this.reverseTimer = setTimeout((): void => {
+        this.reverseTimer = -1;
+        this.iconAnimActive = false;
+        this.tapLocked = false;
+      }, SYMBOL_ANIM_WINDOW_MS);
+    }, SYMBOL_ANIM_WINDOW_MS);
+  }
+
   // ==================== 构建函数 ====================
 
   /**
    * 默认按钮图标构建函数
-   * 使用 SymbolGlyph 渲染默认图标
+   * 使用 SymbolGlyph 渲染默认图标；iconName 非空时按 C-ICON-MORPH@1 切换第二形态
    */
   @Builder
   defaultButtonBuilder() {
-    SymbolGlyph(this.iconResource)
-      .fontSize(this.iconSize)
-      .fontColor(this.iconColor)
+    // Stack 包裹条件分支：@Builder 根级 if 包裹单组件在真机上不产出节点（已知渲染坑）
+    Stack() {
+      if (this.symbolAnim && this.iconAnimActive) {
+        SymbolGlyph(this.iconMorph ? this.morphIcon() : this.baseIcon())
+          .fontSize(this.iconSize)
+          .symbolEffect(new ReplaceSymbolEffect(), true)
+          .fontColor(this.iconColor)
+      } else {
+        SymbolGlyph(this.iconMorph ? this.morphIcon() : this.baseIcon())
+          .fontSize(this.iconSize)
+          .fontColor(this.iconColor)
+      }
+    }
+  }
+
+  private baseIcon(): Resource {
+    return this.iconName !== '' ? resolveActionIcon(this.iconName) : this.iconResource;
+  }
+
+  private morphIcon(): Resource {
+    return this.iconName !== '' ? resolveActionIconMorph(this.iconName) : this.iconResource;
   }
 
   /**
@@ -193,9 +289,7 @@ export struct HdsMiniBarButton {
         }
       })
       .onTabBarClick(() => {
-        if (this.onButtonClick) {
-          this.onButtonClick();
-        }
+        this.handlePress();
       })
     }
     .size(this.getComputedContainerSize())

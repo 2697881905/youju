@@ -16,7 +16,7 @@ import type {
   HdsNavigationMenuItemOptions,
 
 } from '@kit.UIDesignKit';
-import { ComponentContent } from '@kit.ArkUI';
+import { ComponentContent, SymbolGlyphModifier } from '@kit.ArkUI';
 import { isSystemMaterialActive, getMenuImmersiveMaterial, getSheetImmersiveMaterial } from '../utils/immersiveMaterial';
 import { requestSystemBarRefresh } from '../utils/systemBar';
 import {
@@ -84,7 +84,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { FALLBACK_VIDEO_ASPECT_RATIO, normalizeVideoAspectRatio } from '../utils/video';
 import { MotionCurves, MotionTokens } from '../design/tokens/motion';
 import { postContentTextOf } from '../utils/postPlainText';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { buildGlassBackIcon, buildGlassTitleBarStyle } from '../design/components/HdsGlassBackSurface';
 import { PointerMenu, PointerMenuEntry } from '../design/components/PointerMenu';
 
@@ -122,7 +122,7 @@ const DETAIL_MORE_ANCHOR_ID: string = 'detailMoreMenuAnchor';
 function moreMenuBuilder(entries: MoreActionEntry[]): void {
   Menu() {
     ForEach(entries, (entry: MoreActionEntry, idx: number): void => {
-      MenuItem({ startIcon: entry.icon, content: entry.label })
+      MenuItem({ symbolStartIcon: entry.symbol, content: entry.label })
         .contentFontColor(entry.color)
         .onClick((): void => { entry.action(); })
     }, (entry: MoreActionEntry, idx: number): string => `${idx}`)
@@ -153,7 +153,9 @@ interface GenreMeta {
 // MenuItem 支持 startIcon 图标 + content 文本 + contentFontColor 色。颜色仍用于建立视觉
 // 层级：破坏性动作=danger 红，其余=primary（与 actionSheet 阶段同口径）。
 interface MoreActionEntry {
-  icon: Resource;
+  // P1 图标官方库化：sys.symbol 资源不能走 MenuItem.startIcon（Image 渲染空白），
+  // 改 SymbolGlyphModifier 走官方 symbolStartIcon 通道。
+  symbol: SymbolGlyphModifier;
   label: string;
   color: ResourceColor;
   action: () => void;
@@ -358,6 +360,22 @@ export struct PostDetailView {
   // 模糊出图开关——IMMERSIVE 变体的 blurRadius 由**绝对偏移** >0 门控（松手回弹打不灭，
   // 基准 §36 / 2026-10-25 消息页同款修复）
   @State detailBarScrolled: boolean = false;
+  // 官方圆钮形态动画（design §5.1 持久两态）：分享/更多各自独立——
+  // 点击即 morph 持久置第二形态（分享面板 / 系统菜单打开中），animActive 只开 420ms 正向播放窗口；
+  // 面板/菜单关闭回调（onDidDisappear）才 morph 复位并开 420ms 反向窗口。
+  // 弹层延后 260ms 执行，让形态变化先可见。定时器句柄成对保存，销毁时清理。
+  @State detailShareAnimActive: boolean = false;
+  @State detailShareMorph: boolean = false;
+  private detailShareTapLocked: boolean = false;
+  private detailShareNavTimer: number = 0;
+  private detailShareForwardTimer: number = 0;
+  private detailShareReverseTimer: number = 0;
+  @State detailMoreAnimActive: boolean = false;
+  @State detailMoreMorph: boolean = false;
+  private detailMoreTapLocked: boolean = false;
+  private detailMoreNavTimer: number = 0;
+  private detailMoreForwardTimer: number = 0;
+  private detailMoreReverseTimer: number = 0;
   // 滚动内容顶部让位 = 状态栏 + 56vp 标题行（enableComponentSafeArea:false 后自管）
   private detailListInset(): number {
     return this.statusBarHeight + 56;
@@ -546,6 +564,10 @@ export struct PostDetailView {
     alignment: DialogAlignment.Bottom,
     customStyle: true,
     autoCancel: true,
+    // 面板关闭（关闭钮 / 遮罩 / 返回键 / 内部动作 close）一律复位分享钮的第二形态
+    onDidDisappear: (): void => {
+      this.resetDetailShareMorph();
+    },
   });
 
   // 分享到私信：联系人选择弹窗（底部 bottom sheet）
@@ -559,6 +581,10 @@ export struct PostDetailView {
     alignment: DialogAlignment.Bottom,
     customStyle: true,
     autoCancel: true,
+    // 分享面板 → 私信面板是同一「分享流」：分享面板已复位过，这里只在私信面板先关时兜底复位
+    onDidDisappear: (): void => {
+      this.resetDetailShareMorph();
+    },
   });
 
   // 分享私信成功后自增 dmRefreshSignal，驱动消息页会话列表与红点刷新
@@ -650,6 +676,31 @@ export struct PostDetailView {
   aboutToDisappear(): void {
     // 注销返回守卫：回调闭包持有本页实例，不成对注销会拖住已销毁的页面
     unregisterOverlayBackGuard(OVERLAY_GUARD_POST_DETAIL);
+    // 形态动画定时器：销毁后回调不再写已销毁实例的状态
+    if (this.detailShareNavTimer !== 0) {
+      clearTimeout(this.detailShareNavTimer);
+      this.detailShareNavTimer = 0;
+    }
+    if (this.detailShareForwardTimer !== 0) {
+      clearTimeout(this.detailShareForwardTimer);
+      this.detailShareForwardTimer = 0;
+    }
+    if (this.detailShareReverseTimer !== 0) {
+      clearTimeout(this.detailShareReverseTimer);
+      this.detailShareReverseTimer = 0;
+    }
+    if (this.detailMoreNavTimer !== 0) {
+      clearTimeout(this.detailMoreNavTimer);
+      this.detailMoreNavTimer = 0;
+    }
+    if (this.detailMoreForwardTimer !== 0) {
+      clearTimeout(this.detailMoreForwardTimer);
+      this.detailMoreForwardTimer = 0;
+    }
+    if (this.detailMoreReverseTimer !== 0) {
+      clearTimeout(this.detailMoreReverseTimer);
+      this.detailMoreReverseTimer = 0;
+    }
     // 智感握姿退订（详情页关闭即退订，官方功耗建议）
     stopGripTracking();
     // 还原进页前的键盘避让模式（勿把 RESIZE 泄漏给其它页面）
@@ -1018,8 +1069,78 @@ export struct PostDetailView {
     });
   }
 
+  // 分享钮正向段：morph 持久置第二形态，animActive 只开 420ms 播放窗口（形态保持期间关闭）
+  private startDetailShareMorph(): void {
+    if (this.detailShareForwardTimer !== 0) {
+      clearTimeout(this.detailShareForwardTimer);
+    }
+    this.detailShareMorph = true;
+    this.detailShareAnimActive = true;
+    this.detailShareForwardTimer = setTimeout((): void => {
+      this.detailShareAnimActive = false;
+      this.detailShareForwardTimer = 0;
+    }, 420);
+  }
+
+  // 分享钮反向段：分享面板关闭后复位基础形态，窗口内重建播放反向动画，420ms 后解锁
+  private resetDetailShareMorph(): void {
+    if (this.detailShareForwardTimer !== 0) {
+      clearTimeout(this.detailShareForwardTimer);
+      this.detailShareForwardTimer = 0;
+    }
+    // 已复位（分享面板 → 私信面板链路的第二次关闭信号）：不打断在播的反向窗口，只兜底解锁
+    if (!this.detailShareMorph) {
+      return;
+    }
+    if (this.detailShareReverseTimer !== 0) {
+      clearTimeout(this.detailShareReverseTimer);
+    }
+    this.detailShareMorph = false;
+    this.detailShareAnimActive = true;
+    this.detailShareReverseTimer = setTimeout((): void => {
+      this.detailShareAnimActive = false;
+      this.detailShareTapLocked = false;
+      this.detailShareReverseTimer = 0;
+    }, 420);
+  }
+
+  // 更多钮正向段（同上，复位信号 = 系统菜单 MenuOptions.onDidDisappear）
+  private startDetailMoreMorph(): void {
+    if (this.detailMoreForwardTimer !== 0) {
+      clearTimeout(this.detailMoreForwardTimer);
+    }
+    this.detailMoreMorph = true;
+    this.detailMoreAnimActive = true;
+    this.detailMoreForwardTimer = setTimeout((): void => {
+      this.detailMoreAnimActive = false;
+      this.detailMoreForwardTimer = 0;
+    }, 420);
+  }
+
+  private resetDetailMoreMorph(): void {
+    if (this.detailMoreForwardTimer !== 0) {
+      clearTimeout(this.detailMoreForwardTimer);
+      this.detailMoreForwardTimer = 0;
+    }
+    if (!this.detailMoreMorph) {
+      return;
+    }
+    if (this.detailMoreReverseTimer !== 0) {
+      clearTimeout(this.detailMoreReverseTimer);
+    }
+    this.detailMoreMorph = false;
+    this.detailMoreAnimActive = true;
+    this.detailMoreReverseTimer = setTimeout((): void => {
+      this.detailMoreAnimActive = false;
+      this.detailMoreTapLocked = false;
+      this.detailMoreReverseTimer = 0;
+    }, 420);
+  }
+
   onShare(): void {
     if (!EXTERNAL_SHARE_ENABLED && !DM_SHARE_ENABLED) {
+      // 面板不会打开：立即复位，避免分享钮停在第二形态且被点击锁挡住
+      this.resetDetailShareMorph();
       return;
     }
     this.shareController.open();
@@ -1341,21 +1462,21 @@ export struct PostDetailView {
   private moreActionEntries(): MoreActionEntry[] {
     if (this.isPostOwner()) {
       const entries: MoreActionEntry[] = [
-        { icon: resolveActionIcon('book'), label: '数据面板', color: ColorTokens.primary, action: (): void => { this.showPostStats(); } },
+        { symbol: new SymbolGlyphModifier(resolveActionIcon('book')).fontSize(24).fontColor([ColorTokens.primary]), label: '数据面板', color: ColorTokens.primary, action: (): void => { this.showPostStats(); } },
       ];
       if (this.postInTrash()) {
-        entries.push({ icon: resolveActionIcon('check'), label: '恢复帖子', color: ColorTokens.primary, action: (): void => { this.onRestorePost(); } });
-        entries.push({ icon: resolveActionIcon('trash'), label: '彻底删除', color: ColorTokens.danger, action: (): void => { this.onPermanentlyDelete(); } });
+        entries.push({ symbol: new SymbolGlyphModifier(resolveActionIcon('check')).fontSize(24).fontColor([ColorTokens.primary]), label: '恢复帖子', color: ColorTokens.primary, action: (): void => { this.onRestorePost(); } });
+        entries.push({ symbol: new SymbolGlyphModifier(resolveActionIcon('trash')).fontSize(24).fontColor([ColorTokens.danger]), label: '彻底删除', color: ColorTokens.danger, action: (): void => { this.onPermanentlyDelete(); } });
       } else {
-        entries.push({ icon: resolveActionIcon('trash'), label: '删除帖子', color: ColorTokens.danger, action: (): void => { this.onDeletePost(); } });
+        entries.push({ symbol: new SymbolGlyphModifier(resolveActionIcon('trash')).fontSize(24).fontColor([ColorTokens.danger]), label: '删除帖子', color: ColorTokens.danger, action: (): void => { this.onDeletePost(); } });
       }
       return entries;
     }
     const others: MoreActionEntry[] = [
-      { icon: resolveActionIcon('warning'), label: '举报该帖子', color: ColorTokens.primary, action: (): void => { this.openPostReportDialog(); } },
+      { symbol: new SymbolGlyphModifier(resolveActionIcon('warning')).fontSize(24).fontColor([ColorTokens.primary]), label: '举报该帖子', color: ColorTokens.primary, action: (): void => { this.openPostReportDialog(); } },
     ];
     if (EXTERNAL_SHARE_ENABLED) {
-      others.push({ icon: resolveActionIcon('share'), label: '分享', color: ColorTokens.primary, action: (): void => { this.onShare(); } });
+      others.push({ symbol: new SymbolGlyphModifier(resolveActionIcon('share')).fontSize(24).fontColor([ColorTokens.primary]), label: '分享', color: ColorTokens.primary, action: (): void => { this.onShare(); } });
     }
     return others;
   }
@@ -1368,6 +1489,7 @@ export struct PostDetailView {
   private showMoreActions(): void {
     const entries: MoreActionEntry[] = this.moreActionEntries();
     if (entries.length === 0) {
+      this.resetDetailMoreMorph();
       return;
     }
     const uiContext: UIContext = this.getUIContext();
@@ -1381,7 +1503,13 @@ export struct PostDetailView {
     // 原点跑到菜单左上角，真机实测）。
     // 弹层材质：沉浸玻璃配方·弹层菜单档（THICK，他人主页「更多」openMenu 定稿配方）；
     // @since 26.0.0 的 systemMaterial 字段走 isSystemMaterialActive() 门禁，低版本不传退系统默认底。
-    const menuOptions: MenuOptions = { placement: Placement.BottomRight };
+    const menuOptions: MenuOptions = {
+      placement: Placement.BottomRight,
+      // 系统菜单关闭（选中项 / 点外 / 返回）→ 更多钮反向复位（design §5.3 菜单类复位信号）
+      onDidDisappear: (): void => {
+        this.resetDetailMoreMorph();
+      },
+    };
     if (isSystemMaterialActive()) {
       const material: SystemUiMaterial | undefined = getMenuImmersiveMaterial();
       if (material !== undefined) {
@@ -1390,7 +1518,8 @@ export struct PostDetailView {
     }
     uiContext.getPromptAction().openMenu(this.moreMenuContent, { id: DETAIL_MORE_ANCHOR_ID }, menuOptions)
       .catch((): void => {
-        // 无有效 target 等异常：无操作
+        // 无有效 target 等异常：菜单未弹出 → 立即复位，避免停在第二形态
+        this.resetDetailMoreMorph();
       });
   }
 
@@ -2005,16 +2134,47 @@ export struct PostDetailView {
     // 「更多」action 走 showMoreActions()（openMenu 系统 Menu，见 moreActionEntries/moreMenuBuilder）。
     const shareItem: HdsNavigationMenuItemOptions = {
       content: {
-        icon: resolveActionIcon('share'),
+        // 形态变化：share → arrowshape_turn_up_right_fill（C-ICON-MORPH@1 share 配对）。
+        // 持久两态（design §5.1）：点击即 morph 置第二形态并保持，animActive 只开 420ms 正向窗口；
+        // 分享面板关闭（shareController.onDidDisappear）才反向复位。
+        icon: new SymbolGlyphModifier(
+          this.detailShareMorph ? resolveActionIconMorph('share') : resolveActionIcon('share'))
+          .fontSize(24).fontColor([ColorTokens.primary])
+          .symbolEffect(new ReplaceSymbolEffect(), this.detailShareAnimActive),
         label: '分享',
-        action: (): void => { this.onShare(); },
+        action: (): void => {
+          // 防连点：面板打开期间不再重复触发
+          if (this.detailShareTapLocked) {
+            return;
+          }
+          this.detailShareTapLocked = true;
+          this.startDetailShareMorph();
+          this.detailShareNavTimer = setTimeout((): void => {
+            this.onShare();
+          }, 260);
+        },
       } as HdsNavigationIconOptions,
     };
     const moreItem: HdsNavigationMenuItemOptions = {
       content: {
-        icon: resolveActionIcon('more'),
+        // 形态变化：more → more_fill（C-ICON-MORPH@1 more 配对）
+        // 持久两态：点击即 morph 置第二形态并保持，animActive 只开 420ms 正向窗口；
+        // 系统菜单关闭（MenuOptions.onDidDisappear）才反向复位。
+        icon: new SymbolGlyphModifier(
+          this.detailMoreMorph ? resolveActionIconMorph('more') : resolveActionIcon('more'))
+          .fontSize(24).fontColor([ColorTokens.primary])
+          .symbolEffect(new ReplaceSymbolEffect(), this.detailMoreAnimActive),
         label: '更多操作',
-        action: (): void => { this.showMoreActions(); },
+        action: (): void => {
+          if (this.detailMoreTapLocked) {
+            return;
+          }
+          this.detailMoreTapLocked = true;
+          this.startDetailMoreMorph();
+          this.detailMoreNavTimer = setTimeout((): void => {
+            this.showMoreActions();
+          }, 260);
+        },
       } as HdsNavigationIconOptions,
     };
     const content: TitleBarContentOptions = {

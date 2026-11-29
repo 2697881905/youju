@@ -274,7 +274,7 @@ export struct CollectionDetailPage {
       } else if (this.error !== '') {
         Column() {
           EmptyState({
-            icon: resolveActionIcon('warning'),
+            iconSymbol: resolveActionIcon('warning'),
             title: '加载失败',
             message: this.error,
             actionLabel: '重试',

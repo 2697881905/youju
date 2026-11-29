@@ -14,6 +14,7 @@ import { ensureLogin } from '../utils/auth';
 import { safeShowToast } from '../utils/toast';
 import { User } from '../models/types';
 import { ColorTokens } from '../design/tokens/color';
+import { IconTokens } from '../design/tokens/icon';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
@@ -282,16 +283,17 @@ export struct ImagePicker {
           .height(28)
           .color(Color.White)
       }
-      // 删除键：28vp 可视圆底 + 44vp 命中包装（与视频删除键同一形态），整块落在格子内不越界。
+      // 删除键：40vp 可视圆底 + 44vp 命中包装（与视频删除键同一形态），整块落在格子内不越界。
+      // 图标尺寸统一到按钮图标基准 24（IconTokens.standard，首页搜索圆钮图标档）。
       Row() {
         Row() {
           Image($r('app.media.close_x_white'))
-            .width(14)
-            .height(14)
+            .width(IconTokens.standard)
+            .height(IconTokens.standard)
             .fillColor(Color.White)
         }
-        .width(28)
-        .height(28)
+        .width(40)
+        .height(40)
         .justifyContent(FlexAlign.Center)
         .backgroundColor(ColorTokens.mediaScrim)
         .borderRadius(RadiusTokens.pill)

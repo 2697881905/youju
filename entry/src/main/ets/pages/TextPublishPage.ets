@@ -21,8 +21,7 @@ import { getUserId } from '../utils/auth';
 import { PublishSession, publishFlowStore } from '../utils/publishFlowStore';
 import { collectStructuredData } from '../utils/structuredFields';
 import { emptyStructuredDocument } from '../utils/structuredDocument';
-import { StructuredReviewSheet } from '../components/StructuredReviewSheet';
-import { executePublish, PublishOutcome } from '../utils/publishExecutor';
+
 import { PublishTagPanel } from '../components/PublishTagPanel';
 import { FeedZone } from '../utils/feedZones';
 import { publishZoneKey, publishZoneIndexOf, zoneOfGenre, fallbackGenreOf } from '../utils/publishZones';
@@ -119,9 +118,7 @@ struct TextPublishPage {
   @State tags: Tag[] = [];
 
   @State showTagPanel: boolean = false;
-  // —— 结构化审稿层（点发布弹出；revision 用于弹层复用时强制重新初始化） ——
-  @State reviewSheetShown: boolean = false;
-  @State reviewSheetRevision: number = 0;
+  // —— 审稿层已迁独立路由页（pages/PublishReviewPage），本页只负责 push 与会话写入 ——
   @State editingSavedDraftId: string = '';
   @StorageLink('authUserId') @Watch('onUserChange') uid: string = '';
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
@@ -408,21 +405,20 @@ struct TextPublishPage {
     if (this.currentZone() === 'insight' && this.aiStatusLoaded && !this.aiEnabled) {
       this.getUIContext().showAlertDialog({
         title: 'AI 整理暂不可用',
-        message: '将按原文发布到干货区，不在发布前整理成信息块。',
+        message: '将进入审稿页，可直接按原文发布到干货区。',
         primaryButton: {
           value: '取消',
           action: (): void => {},
         },
         secondaryButton: {
           value: '按原文发布',
-          action: (): void => { this.publishRaw(); },
+          action: (): void => { this.openReviewPage(); },
         },
       });
       return;
     }
     if (this.currentZone() === 'insight') {
-      this.reviewSheetRevision = this.reviewSheetRevision + 1;
-      this.reviewSheetShown = true;
+      this.openReviewPage();
       return;
     }
     const draft: PublishDraft = this.currentPublishDraft();
@@ -430,34 +426,13 @@ struct TextPublishPage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/PublishPreviewPage' });
   }
 
-  // 审稿层确认：回填最终信息块与 AI 推断体裁，直接走共享发布链路（不再经过预览页）。
-  private async confirmPublish(document: StructuredDocument, genre: string): Promise<void> {
-    this.reviewSheetShown = false;
-    this.structuredDocument = document;
-    const INSIGHT_GENRES: string[] = ['review', 'pitfall', 'tutorial', 'debate'];
-    if (INSIGHT_GENRES.indexOf(genre) >= 0) {
-      this.genre = genre as Genre;
-    } else if (this.currentZone() === 'insight') {
-      this.genre = 'review'; // AI 未给出可用户体裁时的兜底
-    }
-    const draft: PublishDraft = this.currentPublishDraft();
-    const outcome: PublishOutcome = await executePublish(draft, this.getUIContext());
-    if (outcome.ok) {
-      this.getUIContext().getRouter().back();
-    }
+  // 审稿层是独立路由页（bindContentCover 模态内嵌 HdsNavigation 拿不到标题栏材质通道）：
+  // 草稿先进发布会话，审稿页据此映射 props，确认/按原文发布的执行也在那边完成。
+  private openReviewPage(): void {
+    publishFlowStore.beginPreview(this.currentPublishDraft(), this.editingSavedDraftId);
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/PublishReviewPage' });
   }
 
-  // 降级出口：正文按原文发布，不要求信息块（干货闸门显式豁免）
-  private async publishRaw(): Promise<void> {
-    this.reviewSheetShown = false;
-    this.structuredDocument = emptyStructuredDocument();
-    this.genre = 'review';
-    const draft: PublishDraft = this.currentPublishDraft();
-    const outcome: PublishOutcome = await executePublish(draft, this.getUIContext(), { allowEmptyStructured: true });
-    if (outcome.ok) {
-      this.getUIContext().getRouter().back();
-    }
-  }
 
   private currentPublishDraft(): PublishDraft {
     return {
@@ -805,10 +780,7 @@ struct TextPublishPage {
         modalTransition: ModalTransition.DEFAULT,
         onDisappear: (): void => { this.aiSheetShown = false; },
       })
-      .bindContentCover(this.reviewSheetShown, this.reviewSheet(), {
-        modalTransition: ModalTransition.DEFAULT,
-        onDisappear: (): void => { this.reviewSheetShown = false; },
-      })
+
     }
     .width('100%')
     .height('100%')
@@ -828,27 +800,6 @@ struct TextPublishPage {
     })
   }
 
-  // 结构化审稿弹层：revision 递增驱动内部重新初始化（复用实例时 aboutToAppear 不会再跑）
-  @Builder
-  reviewSheet(): void {
-    StructuredReviewSheet({
-      zone: this.currentZone(),
-      genre: this.currentZone() === 'insight' ? '' : this.genre,
-      contentText: this.content,
-      initialDocument: this.structuredDocument,
-      aiAvailable: this.aiEnabled,
-      resetKey: this.reviewSheetRevision,
-      draftTitle: this.title,
-      draftTags: this.selectedTags,
-      draftMentions: this.mentionRefs,
-      draftMediaUrl: '',
-      draftVideoUrl: '',
-      draftPosterStyle: this.textPosterStyle,
-      onConfirm: (document: StructuredDocument, genre: string): void => { this.confirmPublish(document, genre); },
-      onPublishRaw: (): void => { this.publishRaw(); },
-      onClose: (): void => { this.reviewSheetShown = false; },
-    })
-  }
 
   // AI 优化新旧对照弹层：确认后回填标题与正文
   @Builder

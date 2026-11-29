@@ -455,13 +455,17 @@ export struct CircleDetailView {
         onSelect: (index: number): void => { this.switchSort(index); },
       })
       Blank()
-      // 加入/退出圈子：描边按钮——bottomBuilder 背板为栏级 EXQUISITE 玻璃，描边可读性佳；
-      // 不挂材质（DesignButton 挂材质会把自绘描边一并置 0，DesignButton.ets:103）。
+      // 加入/退出圈子：文字药丸档沉浸玻璃（REGULAR·无影·光效，与「已加入/发现圈子」同档）。
+      // bottomBuilder 属标题栏子树 → uiMaterial 出图；材质生效时 DesignButton 自动把自绘
+      // 描边置 0、文字翻 primary（否则与玻璃叠成第二圈描边），低版本门禁不通过则回退描边胶囊。
+      // 高度取 segmentBarHeight(40)，与同排「最新/热门」分段栏轨道等高（默认 minTouchTarget 44 会高 4vp）。
       DesignButton({
         label: this.joined ? '退出圈子' : '加入圈子',
         variant: 'outlined',
+        visualHeight: LayoutTokens.segmentBarHeight,
         disabled: this.joining,
-        useSystemMaterial: false,
+        useSystemMaterial: true,
+        materialPill: true,
         action: (): void => { this.toggleJoin(); },
       })
     }
@@ -484,6 +488,10 @@ export struct CircleDetailView {
         .fontWeight(TypeTokens.caption.weight)
         .fontColor(ColorTokens.secondary)
     }
+    // 内容常驻（if 条件化会让指示区塌陷），显隐与命中走属性门控；穿底页需下移到标题栏之下
+    .opacity(this.refreshing ? 1 : 0)
+    .hitTestBehavior(this.refreshing ? HitTestMode.Default : HitTestMode.None)
+    .offset({ y: this.circleListInset() + SpaceTokens.sm })
   }
 
   build() {

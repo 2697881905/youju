@@ -1,4 +1,4 @@
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { formatCount } from '../utils/format';
 import { ColorTokens } from '../design/tokens/color';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
@@ -11,11 +11,14 @@ import { GlowInput } from '../design/components/GlowInput';
 // 输入框 / 发送键视觉高：对齐官方 TextInput 标准高 40（原 32 紧凑态取消）
 const COMPACT_CONTROL_HEIGHT: number = 40;
 const COMPACT_ROW_HEIGHT: number = 36;     // 操作行 / 关闭键视觉高
+// 两段动画窗口（C-ICON-MORPH-ROUNDTRIP@1）：正向段 420ms → 反向段 420ms → 840ms 结束
+const ANIM_FORWARD_MS: number = 420;
+const ANIM_REVERSE_MS: number = 420;
 
 @Component
 struct DetailActionButton {
-  @Prop icon: Resource = resolveActionIcon('like');
-  @Prop activeIcon: Resource = resolveActionIcon('like');
+  // 图标键（like / bookmark）：基础形态与第二形态统一由 actionIcons 的配对契约解析
+  @Prop iconName: string = 'like';
   @Prop label: string = '';
   @Prop active: boolean = false;
   @Prop disabled: boolean = false;
@@ -23,9 +26,45 @@ struct DetailActionButton {
   @Prop @Watch('onFeedbackChanged') feedbackVersion: number = 0;
   @Prop iconSize: number = 22;
   @State confirmationScale: number = 1;
+  // 官方符号 ReplaceSymbolEffect 播放窗口（点赞/收藏两态切换：heart↔heart_fill、bookmark↔bookmark_fill）
+  @State iconAnimActive: boolean = false;
+  // 正向段形态标记：显示点击目标形态；反向段回退到 active 决定的基础/第二形态
+  @State iconMorph: boolean = false;
   onAction: () => void = (): void => {};
   private resetTimer: number = 0;
-  aboutToDisappear(): void { if (this.resetTimer !== 0) clearTimeout(this.resetTimer); }
+  private forwardTimer: number = 0;
+  private reverseTimer: number = 0;
+  // 点击锁（普通成员）：锁跨正反两段（840ms），防重复 action 与替换动画叠加
+  private tapLocked: boolean = false;
+  aboutToDisappear(): void {
+    if (this.resetTimer !== 0) clearTimeout(this.resetTimer);
+    if (this.forwardTimer !== 0) clearTimeout(this.forwardTimer);
+    if (this.reverseTimer !== 0) clearTimeout(this.reverseTimer);
+    this.forwardTimer = 0;
+    this.reverseTimer = 0;
+  }
+  // 点击：正向段开窗口 + 加锁 → 反向段保持窗口重建（形态回退）→ 840ms 关窗口解锁
+  private triggerAction(): void {
+    if (this.disabled || this.tapLocked) {
+      return;
+    }
+    this.tapLocked = true;
+    this.iconMorph = true;
+    this.iconAnimActive = true;
+    if (this.forwardTimer !== 0) clearTimeout(this.forwardTimer);
+    if (this.reverseTimer !== 0) clearTimeout(this.reverseTimer);
+    this.forwardTimer = setTimeout((): void => {
+      this.forwardTimer = 0;
+      // animActive 保持 true：窗口内形态按 active 回退 → 播放反向交叉过渡
+      this.iconMorph = false;
+      this.reverseTimer = setTimeout((): void => {
+        this.iconAnimActive = false;
+        this.tapLocked = false;
+        this.reverseTimer = 0;
+      }, ANIM_REVERSE_MS) as number;
+    }, ANIM_FORWARD_MS) as number;
+    this.onAction();
+  }
   private onFeedbackChanged(): void {
     if (this.feedbackVersion === 0) return;
     if (this.resetTimer !== 0) clearTimeout(this.resetTimer);
@@ -35,11 +74,35 @@ struct DetailActionButton {
       this.resetTimer = 0;
     }, MotionTokens.control) as number;
   }
+  private baseIcon(): Resource {
+    return resolveActionIcon(this.iconName);
+  }
+  // 第二形态：heart_fill / bookmark_fill（两态点亮时的实心款）
+  private secondIcon(): Resource {
+    return resolveActionIconMorph(this.iconName);
+  }
+  // 当前应显示的形态：正向段显示点击目标形态（乐观预览），其余按 active 决定
+  private displayIcon(): Resource {
+    const target: boolean = !this.active;
+    const asMorph: boolean = this.iconMorph ? target : this.active;
+    return asMorph ? this.secondIcon() : this.baseIcon();
+  }
   build() {
     Pressable({ disabled: this.disabled, visualHeight: COMPACT_ROW_HEIGHT,
-      touchTargetHeight: LayoutTokens.minTouchTarget, action: (): void => { this.onAction(); } }) {
+      touchTargetHeight: LayoutTokens.minTouchTarget, action: (): void => { this.triggerAction(); } }) {
       Row({ space: SpaceTokens.xs }) {
-        Image(this.active ? this.activeIcon : this.icon).width(this.iconSize).height(this.iconSize).fillColor(this.active ? this.activeColor : ColorTokens.icon)
+        // 重建触发范式（与消息页信封官方槽同构）：动画窗口内重建 SymbolGlyph，
+        // ReplaceSymbolEffect 首次挂载即播放交叉替换（已挂载组件单纯翻 isActive 不重播）。
+        if (this.iconAnimActive) {
+          SymbolGlyph(this.displayIcon())
+            .fontSize(this.iconSize)
+            .fontColor([this.active ? this.activeColor : ColorTokens.icon])
+            .symbolEffect(new ReplaceSymbolEffect(), true)
+        } else {
+          SymbolGlyph(this.displayIcon())
+            .fontSize(this.iconSize)
+            .fontColor([this.active ? this.activeColor : ColorTokens.icon])
+        }
         Text(this.label).fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
           .fontColor(this.active ? this.activeColor : ColorTokens.icon).maxLines(1)
       }
@@ -175,11 +238,11 @@ export struct DetailActionBar {
       // 层1：点赞/收藏组
       Row() {
         Row({ space: SpaceTokens.md }) {
-          DetailActionButton({ icon: resolveActionIcon('like'), activeIcon: resolveActionIcon('likeActive'),
+          DetailActionButton({ iconName: 'like',
             label: formatCount(this.upCount), active: this.uped, activeColor: ColorTokens.like,
             disabled: this.upPending, feedbackVersion: this.upFeedbackVersion,
             iconSize: 24, onAction: (): void => { this.onUp(); } })
-          DetailActionButton({ icon: resolveActionIcon('bookmark'), activeIcon: resolveActionIcon('bookmarkActive'),
+          DetailActionButton({ iconName: 'bookmark',
             label: formatCount(this.bookmarkCount), active: this.bookmarked, activeColor: ColorTokens.bookmark,
             disabled: this.bookmarkPending, feedbackVersion: this.bookmarkFeedbackVersion,
             iconSize: 24, onAction: (): void => { this.onBookmark(); } })

@@ -37,6 +37,7 @@ import {
 } from '../utils/navigationTransition';
 import { safeShowToast } from '../utils/toast';
 
+
 interface CategoryGroup {
   category: string;
   items: CircleOverviewItem[];
@@ -71,6 +72,81 @@ export struct CircleDiscoverPage {
   // PublishPageShell 要求：同一个 Scroller 既给外壳 bindToScrollable、又挂 Scroll（外壳普通属性接）
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   private scroller: Scroller = new Scroller();
+
+  // 行尾 chevron 持久两态：点击后保持圆底形态直到从圈详情返回，返回信号才反向复位。
+  @State rowChevronMorphName: string = '';
+  @State rowChevronAnimName: string = '';
+  // 返回信号（Index.onPageShow 自增）：本视图挂在我的页内，返回时反向复位。
+  @StorageLink('navReturnSignal') @Watch('onNavReturn') navReturnSignal: number = 0;
+  // 点击锁：连续点只认第一次，防重复导航与动画叠加。
+  private rowChevronLocked: boolean = false;
+  private rowChevronTimer: number = -1;
+  private rowChevronReturnTimer: number = -1;
+  private rowChevronReverseTimer: number = -1;
+  // 跳页延迟一档，先让 chevron 形态变化可见。
+  private rowChevronActionTimer: number = -1;
+
+  aboutToDisappear(): void {
+    if (this.rowChevronTimer >= 0) {
+      clearTimeout(this.rowChevronTimer);
+      this.rowChevronTimer = -1;
+    }
+    if (this.rowChevronReturnTimer >= 0) {
+      clearTimeout(this.rowChevronReturnTimer);
+      this.rowChevronReturnTimer = -1;
+    }
+    if (this.rowChevronReverseTimer >= 0) {
+      clearTimeout(this.rowChevronReverseTimer);
+      this.rowChevronReverseTimer = -1;
+    }
+    if (this.rowChevronActionTimer >= 0) {
+      clearTimeout(this.rowChevronActionTimer);
+      this.rowChevronActionTimer = -1;
+    }
+    this.rowChevronMorphName = '';
+    this.rowChevronAnimName = '';
+    this.rowChevronLocked = false;
+  }
+
+  private onNavReturn(): void {
+    if (this.rowChevronReturnTimer >= 0) {
+      clearTimeout(this.rowChevronReturnTimer);
+    }
+    // 返回转场（320ms）结束后再切形态，反向 Replace 才在页面可见时播放。
+    this.rowChevronReturnTimer = setTimeout((): void => {
+      this.rowChevronReturnTimer = -1;
+      const morphed: string = this.rowChevronMorphName;
+      if (morphed === '') {
+        return;
+      }
+      this.rowChevronMorphName = '';
+      this.rowChevronAnimName = morphed;
+      if (this.rowChevronReverseTimer >= 0) {
+        clearTimeout(this.rowChevronReverseTimer);
+      }
+      this.rowChevronReverseTimer = setTimeout((): void => {
+        this.rowChevronReverseTimer = -1;
+        this.rowChevronAnimName = '';
+        this.rowChevronLocked = false;
+      }, 420);
+    }, 320);
+  }
+
+  private playRowChevronAnim(name: string): void {
+    if (this.rowChevronTimer >= 0) {
+      clearTimeout(this.rowChevronTimer);
+    }
+    if (this.rowChevronReverseTimer >= 0) {
+      clearTimeout(this.rowChevronReverseTimer);
+    }
+    this.rowChevronMorphName = name;
+    this.rowChevronAnimName = name;
+    this.rowChevronTimer = setTimeout((): void => {
+      this.rowChevronTimer = -1;
+      // 形态保持：这里只关闭正向播放窗口，不复位 morph。
+      this.rowChevronAnimName = '';
+    }, 420);
+  }
 
   private segItems: SegmentedItem[] = [
     { key: 'discover', label: '发现' },
@@ -318,14 +394,42 @@ export struct CircleDiscoverPage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      Text('›')
-        .fontSize(TypeTokens.callout.size)
-        .fontColor(ColorTokens.quaternary)
+      if (this.rowChevronAnimName === item.name) {
+        SymbolGlyph(this.rowChevronMorphName === item.name
+          ? $r('sys.symbol.chevron_right_circle')
+          : $r('sys.symbol.chevron_right'))
+          .fontSize(TypeTokens.callout.size)
+          .fontColor([ColorTokens.quaternary])
+          .symbolEffect(new ReplaceSymbolEffect(), true)
+      } else {
+        SymbolGlyph(this.rowChevronMorphName === item.name
+          ? $r('sys.symbol.chevron_right_circle')
+          : $r('sys.symbol.chevron_right'))
+          .fontSize(TypeTokens.callout.size)
+          .fontColor([ColorTokens.quaternary])
+      }
     }
     .width('100%')
     .height(58)
     .alignItems(VerticalAlign.Center)
-    .onClick((): void => { openCircleDetailViaNav(item.name); })
+    .onClick((): void => {
+      if (this.rowChevronLocked) {
+        return;
+      }
+      this.rowChevronLocked = true;
+      this.playRowChevronAnim(item.name);
+      if (this.rowChevronActionTimer >= 0) {
+        clearTimeout(this.rowChevronActionTimer);
+      }
+      this.rowChevronActionTimer = setTimeout((): void => {
+        this.rowChevronActionTimer = -1;
+        openCircleDetailViaNav(item.name);
+      }, 260);
+      // 导航锁覆盖到转场结束（900ms）再释放，杜绝转场中二次点击双跳。
+      setTimeout((): void => {
+        this.rowChevronLocked = false;
+      }, 900);
+    })
   }
 
   private visibleItems(group: CategoryGroup): CircleOverviewItem[] {
@@ -511,14 +615,39 @@ export struct CircleDiscoverPage {
                 .borderRadius(RadiusTokens.pill)
                 .padding({ left: 6, right: 6, top: 1, bottom: 1 })
             }
-            Text('›')
-              .fontSize(TypeTokens.callout.size)
-              .fontColor(ColorTokens.quaternary)
+            if (this.rowChevronAnimName === item.name) {
+              SymbolGlyph(this.rowChevronMorphName === item.name
+                ? $r('sys.symbol.chevron_right_circle')
+                : $r('sys.symbol.chevron_right'))
+                .fontSize(TypeTokens.callout.size)
+                .fontColor([ColorTokens.quaternary])
+                .symbolEffect(new ReplaceSymbolEffect(), true)
+            } else {
+              SymbolGlyph(this.rowChevronMorphName === item.name
+                ? $r('sys.symbol.chevron_right_circle')
+                : $r('sys.symbol.chevron_right'))
+                .fontSize(TypeTokens.callout.size)
+                .fontColor([ColorTokens.quaternary])
+            }
           }
           .width('100%')
           .padding({ top: SpaceTokens.md, bottom: SpaceTokens.md })
           .alignItems(VerticalAlign.Center)
-          .onClick((): void => { openCircleDetailViaNav(item.name); })
+          .onClick((): void => {
+            if (this.rowChevronLocked) {
+              return;
+            }
+            this.rowChevronLocked = true;
+            this.playRowChevronAnim(item.name);
+            if (this.rowChevronActionTimer >= 0) {
+              clearTimeout(this.rowChevronActionTimer);
+            }
+            this.rowChevronActionTimer = setTimeout((): void => {
+              this.rowChevronActionTimer = -1;
+              this.rowChevronLocked = false;
+              openCircleDetailViaNav(item.name);
+            }, 260);
+          })
         }, (item: CircleOverviewItem) => item.name)
 
         if (this.joinedItems().length === 0) {

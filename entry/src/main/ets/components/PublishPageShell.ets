@@ -31,7 +31,7 @@
 //     转场状态机上被禁（手指/注入全死、accessibility tap 绕过），2026-11-24 发布三页真机实证。
 import { DesignButton } from '../design/components/DesignButton';
 import { IconButton } from '../design/components/IconButton';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
@@ -39,7 +39,7 @@ import { TypeTokens } from '../design/tokens/type';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
 import { GlassTitleRow } from '../design/components/HdsGlassBackSurface';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType } from '@kit.UIDesignKit';
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import type {
   HdsNavigationTitleBarOptions,
   TitleBarContentOptions,
@@ -85,9 +85,33 @@ export struct PublishPageShell {
   // CustomBuilder（BottomBuilderParams.builder）本身即普通函数类型，链路合法。
   bottomContent: () => void = () => {};
   @Prop bottomHeightVp: number = 0;
+  // 返回圆钮形态动画（design §3.4 两段窗口）：chevron_left ↔ chevron_left_circle（各 420ms），
+  // 点击锁跨正反两段，返回延后 260ms
+  @State backAnimActive: boolean = false;
+  @State backMorph: boolean = false;
+  private backTapLocked: boolean = false;
+  private backNavTimer: number = 0;
+  private backForwardTimer: number = 0;
+  private backReverseTimer: number = 0;
 
   @Builder
   emptyContent(): void {}
+
+  // 形态动画定时器：销毁后回调不再写已销毁实例的状态
+  aboutToDisappear(): void {
+    if (this.backNavTimer !== 0) {
+      clearTimeout(this.backNavTimer);
+      this.backNavTimer = 0;
+    }
+    if (this.backForwardTimer !== 0) {
+      clearTimeout(this.backForwardTimer);
+      this.backForwardTimer = 0;
+    }
+    if (this.backReverseTimer !== 0) {
+      clearTimeout(this.backReverseTimer);
+      this.backReverseTimer = 0;
+    }
+  }
 
   private isReady(): boolean {
     return this.progressTotal > 0 && this.progressValue >= this.progressTotal;
@@ -117,9 +141,33 @@ export struct PublishPageShell {
       } as SystemMaterialParams;
     }
     const backContent: HdsNavigationIconOptions = {
-      icon: resolveActionIcon('back'),
+      // 形态变化：chevron_left → chevron_left_circle（C-ICON-MORPH@1 back 配对）。
+      // 官方槽无 if 分支：morph 驱动 icon 换资源、animActive 只作 Replace 开关；
+        // 420ms 仅切 morph（窗口内重建播放反向），840ms 才关 animActive。
+      icon: new SymbolGlyphModifier(
+        this.backMorph ? resolveActionIconMorph('back') : resolveActionIcon('back'))
+        .fontSize(24).fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.backAnimActive),
       label: '返回',
-      action: (): void => { this.onBack(); },
+      action: (): void => {
+        // 防连点：只认第一次，避免重复 onBack 与动画叠加
+        if (this.backTapLocked) {
+          return;
+        }
+        this.backTapLocked = true;
+        this.backMorph = true;
+        this.backAnimActive = true;
+        this.backNavTimer = setTimeout((): void => {
+          this.onBack();
+        }, 260);
+        this.backForwardTimer = setTimeout((): void => {
+          this.backMorph = false;
+        }, 420);
+        this.backReverseTimer = setTimeout((): void => {
+          this.backAnimActive = false;
+          this.backTapLocked = false;
+        }, 840);
+      },
     };
     const backIcon: HdsNavigationBackButtonItemOptions = backContent;
     const content: TitleBarContentOptions = {

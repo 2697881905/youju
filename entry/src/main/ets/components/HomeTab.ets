@@ -47,7 +47,7 @@ import type {
   HdsTitleBarContentStyle,
   HdsNavigationIconItemStyle,
 } from '@kit.UIDesignKit';
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 type SortKey = 'hot' | 'latest' | 'recommend';
@@ -118,6 +118,10 @@ const ALL_TAG: Tag = { name: '全部' };
 const FOLLOWING_COUNT_UNKNOWN: number = -1; // 还没取到 → 渲染加载态
 const FOLLOWING_COUNT_FAILED: number = -2;  // 取数失败 → 渲染中性空态（A/B 两个文案都在断言，都不能用）
 
+// 官方符号点击动画播放窗口：symbolEffect 的 isActive 只是一次性触发窗口，
+// 置 true 播一次后必须复位，否则下次点击不会再播。
+const SEARCH_SYMBOL_ANIM_MS: number = 420;
+
 @Component
 export struct HomeTab {
   // 三页（推荐/关注/每日一帖）各自独立缓存：Swiper 滑动时相邻页显示自己的内容，
@@ -135,9 +139,7 @@ export struct HomeTab {
   @State loading: boolean = false;
   @State finished: boolean = false;
   @State isRefreshing: boolean = false;
-  // 刷新指示器可见性：isRefreshing 只在下拉过阈值后为 true，拉拽过程（Drag/OverDrag）
-  // 需要 onStateChange 单独跟踪，否则下拉全程指示器不可见
-  @State refreshIndicatorVisible: boolean = false;
+
   @State error: string = '';
   @Link feedMode: FeedMode;
   // 标题栏分段栏切换走这里写入；@Watch 负责把「外部切换」翻译成信息源加载（见 onFeedIndexChanged）
@@ -170,6 +172,19 @@ export struct HomeTab {
   private feedRetryTimer: number = 0;
   private feedRetryCount: number = 0; // 连接错误自动重试计数（防无限重试）
   private tagsRetryCount: number = 0; // 标签加载自愈重试计数（防无限重试）
+  // 搜索圆钮持久两态（design.md §5.1）：点击后保持 magnifyingglass_circle 直到搜索页返回；
+  // animActive 只在切形态瞬间开 420ms 播放窗口。modifier 每次重建即播一次 Replace。
+  @State searchSymbolAnimActive: boolean = false;
+  @State searchSymbolMorph: boolean = false;
+  // 搜索页关闭（回到首页）的复位信号（C-NAV-RETURN-SIGNAL@1）。
+  @StorageLink('navReturnSignal') @Watch('onNavReturn') navReturnSignal: number = 0;
+  private searchSymbolTapLocked: boolean = false;
+  private searchSymbolAnimTimer: number = 0;
+  private searchSymbolReverseTimer: number = 0;
+  // 返回复位延迟句柄：等搜索页返回转场结束、标题栏恢复可见后再切形态（否则反向过渡不可见）
+  private searchSymbolReturnTimer: number = 0;
+  // 跳页延迟一档，先让形态变化可见再进搜索页。
+  private searchSymbolActionTimer: number = 0;
   // 展开态网格列数（600/840vp 断点 → 3/4 列，手机竖屏保持 2 列）。
   // 断点来自全局断点中心（全 app 唯一窗口尺寸监听），本组件不再自注册 windowSizeChange。
   @State feedColumns: number = 2;
@@ -262,6 +277,56 @@ export struct HomeTab {
       clearTimeout(this.feedRetryTimer);
       this.feedRetryTimer = 0;
     }
+    if (this.searchSymbolAnimTimer !== 0) {
+      clearTimeout(this.searchSymbolAnimTimer);
+      this.searchSymbolAnimTimer = 0;
+    }
+    if (this.searchSymbolReverseTimer !== 0) {
+      clearTimeout(this.searchSymbolReverseTimer);
+      this.searchSymbolReverseTimer = 0;
+    }
+    if (this.searchSymbolReturnTimer !== 0) {
+      clearTimeout(this.searchSymbolReturnTimer);
+      this.searchSymbolReturnTimer = 0;
+    }
+    if (this.searchSymbolActionTimer !== 0) {
+      clearTimeout(this.searchSymbolActionTimer);
+      this.searchSymbolActionTimer = 0;
+    }
+    // 页面销毁：形态与锁一并复位，避免下次挂载残留第二形态。
+    this.searchSymbolMorph = false;
+    this.searchSymbolAnimActive = false;
+    this.searchSymbolTapLocked = false;
+  }
+
+  // 从搜索页返回首页：搜索钮反向复位（morph 回基础符号 + 420ms 反向播放窗口）。
+  onNavReturn(): void {
+    if (!this.searchSymbolMorph) {
+      return;
+    }
+    if (this.searchSymbolAnimTimer !== 0) {
+      clearTimeout(this.searchSymbolAnimTimer);
+      this.searchSymbolAnimTimer = 0;
+    }
+    if (this.searchSymbolReverseTimer !== 0) {
+      clearTimeout(this.searchSymbolReverseTimer);
+    }
+    if (this.searchSymbolReturnTimer !== 0) {
+      clearTimeout(this.searchSymbolReturnTimer);
+    }
+    // 延迟 320ms：等从搜索页返回的转场结束、标题栏恢复可见后再切形态——否则复位发生在
+    // 不可见期，反向过渡看不到（与信封/设置钮同一铁律；用户实测反馈「没有平滑变回」根因）。
+    this.searchSymbolReturnTimer = setTimeout((): void => {
+      this.searchSymbolReturnTimer = 0;
+      this.searchSymbolMorph = false;
+      // 窗口保持开启 → modifier 重建为 base 并挂 Replace(true)，播放反向交叉过渡。
+      this.searchSymbolAnimActive = true;
+      this.searchSymbolReverseTimer = setTimeout((): void => {
+        this.searchSymbolReverseTimer = 0;
+        this.searchSymbolAnimActive = false;
+        this.searchSymbolTapLocked = false;
+      }, SEARCH_SYMBOL_ANIM_MS);
+    }, 320);
   }
 
   // 断点变化（展开折叠屏/旋转/分屏）→ 即时换算网格列数
@@ -659,8 +724,8 @@ export struct HomeTab {
         .letterSpacing(TypeTokens.caption.tracking)
         .fontColor(ColorTokens.secondary)
     }
-    .opacity((this.isRefreshing || this.refreshIndicatorVisible) ? 1 : 0)
-    .hitTestBehavior((this.isRefreshing || this.refreshIndicatorVisible) ? HitTestMode.Default : HitTestMode.None)
+    .opacity(this.isRefreshing ? 1 : 0)
+    .hitTestBehavior(this.isRefreshing ? HitTestMode.Default : HitTestMode.None)
   }
 
   // 每日一帖报头：日期/星期/期数 + 发丝分隔线（品牌标题已被顶部栏承担，不再重复）
@@ -744,7 +809,7 @@ export struct HomeTab {
         // 未登录引导态（关注流且未登录）：不发起请求，引导登录
         Column() {
           EmptyState({
-            icon: resolveActionIcon('lock'),
+            iconSymbol: resolveActionIcon('lock'),
             title: '登录后查看你关注的人发布的帖子',
             message: '关注的人发了什么，这里第一时间看到',
             actionLabel: '登录',
@@ -785,7 +850,7 @@ export struct HomeTab {
         Column() {
           if (this.error) {
             EmptyState({
-              icon: resolveActionIcon('warning'),
+              iconSymbol: resolveActionIcon('warning'),
               title: '加载失败',
               message: this.error,
               actionLabel: '重试',
@@ -833,7 +898,7 @@ export struct HomeTab {
             }
           } else if (seg === 2) {
             EmptyState({
-              icon: resolveActionIcon('book'),
+              iconSymbol: resolveActionIcon('book'),
               title: '今日一帖正在准备',
               message: '这里会精选每天最值得讨论的一条内容',
             })
@@ -890,11 +955,7 @@ export struct HomeTab {
           Refresh({ refreshing: $$this.isRefreshing, builder: this.refreshBuilder }) {
             this.feedScroll(seg)
           }
-          .onStateChange((state: RefreshStatus) => {
-            // 拉拽/刷新全程显示指示器；空闲与完成回弹隐藏
-            this.refreshIndicatorVisible = state === RefreshStatus.Drag
-              || state === RefreshStatus.OverDrag || state === RefreshStatus.Refresh;
-          })
+
           .onRefreshing(() => {
             this.refresh().finally(() => {
               this.isRefreshing = false;
@@ -1060,12 +1121,51 @@ export struct HomeTab {
   // 无飞行动画但点击不吞，功能完整。
   private homeMenuItems(): Array<HdsNavigationMenuItemOptions> {
     const searchContent: HdsNavigationIconOptions = {
-      icon: resolveActionIcon('search'),
+      // 官方 magnifying glass 符号（媒体 SVG 与 sys.symbol 是两条渲染通道，只有符号走
+      // SymbolGlyph 才能挂形态动画）。窗口内图标切 magnifyingglass_circle，modifier 重建，
+      // Replace 随首次挂载播放一次。
+      icon: new SymbolGlyphModifier(this.searchSymbolMorph
+        ? $r('sys.symbol.magnifyingglass_circle')
+        : $r('sys.symbol.magnifyingglass'))
+        .fontSize(24)
+        .fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.searchSymbolAnimActive),
       label: '搜索',
       componentId: SEARCH_ENTRY_ID,
       action: (): void => {
-        // 搜索入口跳转独立搜索页（与首页解耦）；Navigation 未就绪时兜底 router 整页
-        openSearchPanelViaNav(this.getUIContext());
+        // 连续点击只认第一次：防重复导航与图标动画叠加
+        if (this.searchSymbolTapLocked) {
+          return;
+        }
+        this.searchSymbolTapLocked = true;
+        this.searchSymbolMorph = true;
+        this.searchSymbolAnimActive = true;
+        if (this.searchSymbolAnimTimer !== 0) {
+          clearTimeout(this.searchSymbolAnimTimer);
+        }
+        if (this.searchSymbolReverseTimer !== 0) {
+          clearTimeout(this.searchSymbolReverseTimer);
+          this.searchSymbolReverseTimer = 0;
+        }
+        // 正向窗口只负责播放「变实心圆」；形态持久保持到搜索页返回，不在此回弹。
+        this.searchSymbolAnimTimer = setTimeout((): void => {
+          this.searchSymbolAnimTimer = 0;
+          this.searchSymbolAnimActive = false;
+        }, SEARCH_SYMBOL_ANIM_MS);
+        // 搜索入口跳转独立搜索页（与首页解耦）；Navigation 未就绪时兜底 router 整页。
+        // 延迟 260ms 让圆底形态先出现，再进搜索页。
+        if (this.searchSymbolActionTimer !== 0) {
+          clearTimeout(this.searchSymbolActionTimer);
+        }
+        this.searchSymbolActionTimer = setTimeout((): void => {
+          this.searchSymbolActionTimer = 0;
+          openSearchPanelViaNav(this.getUIContext());
+        }, 260);
+        // 导航锁覆盖到转场结束（900ms）再释放：260ms 跳页时释放会让转场中的第二次点击
+        // 再次 openSearchPanelViaNav → 连续打开两个搜索页（用户实测双跳）。
+        setTimeout((): void => {
+          this.searchSymbolTapLocked = false;
+        }, 900);
       },
     };
     const search: HdsNavigationMenuItemOptions = { content: searchContent };

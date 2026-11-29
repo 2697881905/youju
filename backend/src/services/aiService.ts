@@ -18,13 +18,19 @@ import * as tagService from './tagService';
 // 换服务商只改 .env 的 AI_API_BASE / AI_API_KEY / AI_MODEL，不动代码。
 // ============================================================================
 
-// 各体裁允许的块类型，与前端 structuredBlockTypesForGenre 同源（metric 已退役）。
+// [已废弃 2026-11-25 C-601] 体裁专属块类型过滤退役：白名单改为四类并集 ALLOWED_BLOCK_TYPES，
+// 体裁只用于推断 genre（模板/展示名），不再约束块类型——消除「体裁错判 → 类型被静默丢弃」链。
+// 常量保留仅供回溯，不再参与任何过滤。
 const GENRE_BLOCK_TYPES: Record<string, string[]> = {
   review: ['insight', 'compare', 'list'],
   pitfall: ['insight', 'steps', 'list'],
   tutorial: ['steps', 'list', 'insight'],
   debate: ['compare', 'insight'],
 };
+
+// 块类型白名单：四类并集（C-601/R2）。体裁错判不再导致合法类型被静默丢弃；
+// 白名单外（含已退役的 metric）仍被丢弃并计入 droppedBlocks 反馈给作者（R5）。
+const ALLOWED_BLOCK_TYPES: string[] = ['insight', 'compare', 'steps', 'list'];
 
 // AI 推断体裁的白名单与推荐骨架：响应带 { document, genre, template }，
 // 前端审稿层据此回填体裁分段栏、展示「参考了哪副骨架」。share 是轻量体裁，骨架用通用「一句结论」。
@@ -178,13 +184,14 @@ function clampText(value: unknown, max: number): string {
 // 本接口只服务「干货」发布区的审稿层：zone='life'（随记）不走 AI，直接抛 ValidationError。
 // genre 允许为空：空则由 LLM 从正文自行推断体裁（隐式发布流不再强迫作者先懂「体裁」）；
 // 非空且属于干货 4 类时作为作者倾向传入，模型优先尊重、明显不符才推翻。
-// 响应扩为 { document, genre, template }，genre 恒为干货体裁。
+// 响应 { document, genre, template, droppedBlocks }，genre 恒为干货体裁；droppedBlocks 是
+// 清洗循环里因格式/类型不符被丢弃的原始块数（R5 丢弃可见化，前端 ready 态 >0 时提示补块）。
 export async function structureDraft(
   userId: number,
   content: string,
   genre: string,
   zone: 'insight' | 'life'
-): Promise<{ document: Record<string, unknown>; genre: string; template: string }> {
+): Promise<{ document: Record<string, unknown>; genre: string; template: string; droppedBlocks: number }> {
   if (zone === 'life') {
     throw new ValidationError('随记内容不需要 AI 整理');
   }
@@ -206,27 +213,38 @@ export async function structureDraft(
     '2. 禁止生成任何出处、来源、证据——证据只能由作者本人提供；',
     '3. 语言风格与正文保持一致，不写套话；',
     '4. 块数量 2-' + MAX_BLOCKS + ' 个，宁缺毋滥；每条 item 不超过 40 字。',
-    '块类型按体裁选用：review 用 insight、compare、list；pitfall 用 insight、steps、list；tutorial 用 steps、list、insight；debate 用 compare、insight。',
-    '示例形态：{"type":"insight","value":"一句话结论"}；{"type":"compare","leftLabel":"优点","leftValue":"...","rightLabel":"缺点","rightValue":"..."}；{"type":"steps","items":["步骤一","步骤二"]}；{"type":"list","items":["条目一","条目二"]}。',
+    '5. 禁止混块：一个块只承载正文中一个独立信息点，不得把多个主题塞进同一块。',
+    '块类型判定标准（按内容特征选型，内容与类型必须对得上）：',
+    '- insight（结论）：从整段正文提炼出的一句核心判断/结论。正例：「续航超出官方标称，是最大惊喜」。反例：把多个要点罗列进一句——那该拆成 list/steps。',
+    '- list（适合什么样的人）：人群/条件/适用对象清单，每条 item 描述「适合谁」。正例：「预算 3000 以内的人」「经常出差的人」。反例：优缺点罗列（该用 compare）、操作步骤（该用 steps）。',
+    '- steps（清单）：把过程拆成有先后顺序的可执行路径，items 按执行顺序排列。正例：「备份数据」「下载固件」「刷入系统」。反例：没有先后关系的并列要点（该用 list）。',
+    '- compare（对比）：正文中确实存在两方对照时才用，leftLabel/leftValue 与 rightLabel/rightValue 均有值。正例：优点对缺点、A 方案对 B 方案。反例：只有单方评价（该用 insight/list）。',
+    '示例形态：{"type":"insight","value":"一句话结论"}；{"type":"compare","leftLabel":"优点","leftValue":"...","rightLabel":"缺点","rightValue":"..."}；{"type":"steps","items":["步骤一","步骤二"]}；{"type":"list","items":["适合谁一","适合谁二"]}。',
     '输出：仅一个 JSON 对象 {"genre":"体裁","blocks":[...]}，不要输出任何解释或 markdown 代码块。',
   ].join('\n');
-  const user: string = '体裁倾向：' + (userGenre.length > 0 ? userGenre : '未指定') + '\n正文：' + body.slice(0, 3000);
-  const raw: Record<string, unknown> = extractJson(await chatJson(system, user, 1200));
+  // C-601/R4：输入用全文不再截断 3000——长文后半段丢失会把对应块整块挤掉。
+  const user: string = '体裁倾向：' + (userGenre.length > 0 ? userGenre : '未指定') + '\n正文：' + body;
+  // C-601/R3/R6：2400 token 容纳 4 块满额中文 + JSON 骨架（1200 会把第 4 块硬截成半句）；
+  // temperature 0.2 降低改写幅度，让内容与类型对得上。仅本接口显式传参，chatJson 默认值不动。
+  const raw: Record<string, unknown> = extractJson(await chatJson(system, user, 2400, 0.2));
   // 推断体裁必须落在干货 4 类内：模型给出 share（随记）或未知体裁时回退作者标记，再回退 review。
   const inferred: string = asText(raw.genre);
   const finalGenre: string = INSIGHT_GENRES.indexOf(inferred) >= 0 ? inferred
     : (userGenre.length > 0 ? userGenre : 'review');
-  const allowed: string[] = GENRE_BLOCK_TYPES[finalGenre] ?? ['insight', 'list'];
+  const allowed: string[] = ALLOWED_BLOCK_TYPES;
   const rawBlocks: unknown[] = Array.isArray(raw.blocks) ? raw.blocks : [];
 
-  // 清洗：类型白名单过滤（未知/已退役的 metric 直接丢弃）+ 键白名单 + 截断 + id 服务端重生成
+  // 清洗：类型白名单过滤（未知/已退役的 metric 直接丢弃）+ 键白名单 + 截断 + id 服务端重生成。
+  // droppedBlocks（R5）：因格式/类型不符被 continue 跳过的原始块数，随响应返回给前端做可见反馈；
+  // 达到 MAX_BLOCKS 后 break 截断属于容量上限而非「不符」，不计入丢弃。
   const blocks: Array<Record<string, unknown>> = [];
+  let dropped: number = 0;
   let seq: number = 0;
   for (const item of rawBlocks) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) { dropped += 1; continue; }
     const rb = item as Record<string, unknown>;
     const type: string = asText(rb.type);
-    if (allowed.indexOf(type) < 0) continue;
+    if (allowed.indexOf(type) < 0) { dropped += 1; continue; }
     const block: Record<string, unknown> = {
       id: 'ai_' + String(Date.now()) + '_' + String(++seq),
       type: type,
@@ -238,12 +256,12 @@ export async function structureDraft(
     };
     if (type === 'insight') {
       const value: string = clampText(rb.value, LIMIT_VALUE);
-      if (value.length === 0) continue;
+      if (value.length === 0) { dropped += 1; continue; }
       block.value = value;
     } else if (type === 'compare') {
       const leftValue: string = clampText(rb.leftValue, LIMIT_SIDE_VALUE);
       const rightValue: string = clampText(rb.rightValue, LIMIT_SIDE_VALUE);
-      if (leftValue.length === 0 && rightValue.length === 0) continue;
+      if (leftValue.length === 0 && rightValue.length === 0) { dropped += 1; continue; }
       block.leftLabel = clampText(rb.leftLabel, LIMIT_SIDE_LABEL).length > 0 ? clampText(rb.leftLabel, LIMIT_SIDE_LABEL) : 'A';
       block.rightLabel = clampText(rb.rightLabel, LIMIT_SIDE_LABEL).length > 0 ? clampText(rb.rightLabel, LIMIT_SIDE_LABEL) : 'B';
       block.leftValue = leftValue;
@@ -255,7 +273,7 @@ export async function structureDraft(
         const t: string = clampText(it, LIMIT_ITEM);
         if (t.length > 0) cleaned.push(t);
       }
-      if (cleaned.length === 0) continue;
+      if (cleaned.length === 0) { dropped += 1; continue; }
       block.items = cleaned.slice(0, 12);
     }
     blocks.push(block);
@@ -290,7 +308,7 @@ export async function structureDraft(
     throw new AiUnavailableError('AI 整理结果未通过校验，请重试');
   }
   recordAiCall('structure-draft', userId);
-  return { document: document, genre: finalGenre, template: GENRE_TEMPLATE[finalGenre] ?? '' };
+  return { document: document, genre: finalGenre, template: GENRE_TEMPLATE[finalGenre] ?? '', droppedBlocks: dropped };
 }
 
 // —— P2：标题 + 正文联合润色。保持原意与段落结构，但表达要有可感知的升级：

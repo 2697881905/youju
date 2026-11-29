@@ -44,9 +44,50 @@ export struct ShareSheet {
   @State sending: boolean = false;
   @State sendingTo: number = 0;
   @State sharedIds: number[] = [];
+  // 已分享对勾的形态变化窗口：按接收人 id 定位（分享成功后对勾切圆底实心并播一次）。
+  // 点击锁由 confirmSend/sendTo 里的 sending + isShared 闸门承担，这里不再叠一把全局锁，
+  // 否则连续分享给多个联系人会被动画窗口误挡。
+  // 已分享对勾两段窗口：正向切 checkmark_circle_fill、反向回普通 check，各播一次 Replace。
+  @State checkMorphUserId: number = 0;
+  @State checkAnimUserId: number = 0;
+  private checkAnimTimer: number = -1;
+  private checkReverseTimer: number = -1;
 
   aboutToAppear(): void {
     this.loadContacts();
+  }
+
+  aboutToDisappear(): void {
+    if (this.checkAnimTimer >= 0) {
+      clearTimeout(this.checkAnimTimer);
+      this.checkAnimTimer = -1;
+    }
+    if (this.checkReverseTimer >= 0) {
+      clearTimeout(this.checkReverseTimer);
+      this.checkReverseTimer = -1;
+    }
+    this.checkMorphUserId = 0;
+    this.checkAnimUserId = 0;
+  }
+
+  private playCheckAnim(id: number): void {
+    if (this.checkAnimTimer >= 0) {
+      clearTimeout(this.checkAnimTimer);
+    }
+    if (this.checkReverseTimer >= 0) {
+      clearTimeout(this.checkReverseTimer);
+    }
+    this.checkMorphUserId = id;
+    this.checkAnimUserId = id;
+    this.checkAnimTimer = setTimeout((): void => {
+      this.checkAnimTimer = -1;
+      // 反向段：窗口保持，仅切回基础对勾 → if 分支重建并播反向交叉过渡。
+      this.checkMorphUserId = 0;
+      this.checkReverseTimer = setTimeout((): void => {
+        this.checkReverseTimer = -1;
+        this.checkAnimUserId = 0;
+      }, 420);
+    }, 420);
   }
 
   // 拉取关注列表（未登录不请求，头像区展示登录提示）；失败进入错误态可重试
@@ -117,8 +158,9 @@ export struct ShareSheet {
     this.sendingTo = id;
     try {
       await sendPostShare(id, payload);
-      // 标记已分享（防重复发送同一人）
+      // 标记已分享（防重复发送同一人）；对勾随之下发，窗口内切圆底实心形态。
       this.sharedIds = this.sharedIds.concat([id]);
+      this.playCheckAnim(id);
       safeShowToast(this.getUIContext(), { message: '已分享给 ' + (c.nickname ?? '对方') });
       this.onShared(id, c.nickname ?? '');
     } catch (e) {
@@ -194,9 +236,18 @@ export struct ShareSheet {
             .justifyContent(FlexAlign.Center)
           } else if (this.isShared(c)) {
             Column() {
-              Image(resolveActionIcon('check'))
-                .width(20).height(20)
-                .fillColor(ColorTokens.icon)
+              if (this.checkAnimUserId === (c.id ?? 0)) {
+                SymbolGlyph(this.checkMorphUserId === (c.id ?? 0)
+                  ? $r('sys.symbol.checkmark_circle_fill')
+                  : resolveActionIcon('check'))
+                  .fontSize(20)
+                  .fontColor([ColorTokens.icon])
+                  .symbolEffect(new ReplaceSymbolEffect(), true)
+              } else {
+                SymbolGlyph(resolveActionIcon('check'))
+                  .fontSize(20)
+                  .fontColor([ColorTokens.icon])
+              }
             }
             .width(AVATAR_SIZE).height(AVATAR_SIZE)
             .borderRadius(AVATAR_SIZE / 2)

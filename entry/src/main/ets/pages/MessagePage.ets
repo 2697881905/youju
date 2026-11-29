@@ -29,6 +29,7 @@ import { buildPageTransition } from '../utils/styles';
 import { notifIconRes, resolveActionIcon } from '../utils/actionIcons';
 import { EmptyState } from '../design/components/EmptyState';
 import { MessageRow } from '../design/components/MessageRow';
+
 import { ImmersiveSegmentBar, SegmentedItem } from '../design/components/ImmersiveSegmentBar';
 import { Pressable } from '../design/motion/Pressable';
 import { Reveal } from '../design/motion/Reveal';
@@ -45,9 +46,14 @@ import type {
   TitleBarContentOptions,
   TitleBarStyleOptions,
   ScrollEffectOptions,
+  HdsNavigationIconOptions,
+  HdsNavigationMenuItemOptions,
+  HdsNavigationMenuContentOptions,
+  HdsTitleBarContentStyle,
+  HdsNavigationIconItemStyle,
 } from '@kit.UIDesignKit';
-import { LengthMetrics } from '@kit.ArkUI';
-import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE, PillImmersiveMaterialModifier, isSystemMaterialActive } from '../utils/immersiveMaterial';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
 import { requestSystemBarRefresh } from '../utils/systemBar';
 
 // 消息分段：通知 | 私信（导出给 Index 的标题栏渲染；本页 Swiper 与之共享选中态）
@@ -86,12 +92,14 @@ interface MessageShortcut {
   key: string;
   label: string;
   icon: string;
+  // 选中态填充形态（官方库 fill 变体，P1 图标官方库化映射键）；'' = 无 fill 变体豁免
+  iconFill: string;
 }
 
 const MESSAGE_SHORTCUTS: MessageShortcut[] = [
-  { key: 'up_bookmark', label: '赞和收藏', icon: 'like' },
-  { key: 'follow', label: '新增关注', icon: 'follow' },
-  { key: 'comment', label: '评论', icon: 'comment' },
+  { key: 'up_bookmark', label: '赞和收藏', icon: 'like', iconFill: 'likeActive' },
+  { key: 'follow', label: '新增关注', icon: 'follow', iconFill: '' },
+  { key: 'comment', label: '评论', icon: 'comment', iconFill: 'messageFill' },
 ];
 
 @Component
@@ -130,8 +138,18 @@ export struct MessagePage {
   @Link tabPulse: boolean;
   // 标题栏「全部已读」按钮 → 本页执行（递增序号触发 @Watch）
   @Link @Watch('onMarkAllRequested') markAllSeq: number;
-  // 「全部已读」胶囊：沉浸玻璃配方·文字药丸档（THICK+光效，玻璃配方表）
-  private markAllPillModifier: PillImmersiveMaterialModifier = new PillImmersiveMaterialModifier();
+  // 系统通知信封图标开合态（方案 A：点按 → envelope_open + ReplaceSymbolEffect 替换动画）
+  @State noticeIconOpen: boolean = false;
+  // 动画激活窗口：每次图标切换后短暂 true（约 420ms）——正反两个方向共用同一个
+  // ReplaceSymbolEffect 交叉替换过渡（平滑）；isActive 只控制播放窗口（播一次后复位）。
+  @State noticeAnimActive: boolean = false;
+  // 快捷筛选图标点击脉冲窗口（2026-11-26）：点击时对被点图标播官方 Scale 动画，播后复位。
+  @State shortcutPulseKey: string = '';
+  private shortcutPulseTimer: number = -1;
+  // 点击锁（普通成员，不驱动 UI）：连续点击只认第一次，防重复跳页与多次替换动画叠加成图标重叠
+  private noticeTapLocked: boolean = false;
+
+
 
   @State conversations: Conversation[] = [];
   // —— 宽屏双栏（md/lg 断点）：会话列表 + 内嵌会话 ——
@@ -151,6 +169,9 @@ export struct MessagePage {
   @StorageLink('dmRefreshSignal') @Watch('onDmRefreshSignal') dmRefreshSignal: number = 0;
   // 系统通知页标读完成后自增 → 本页重拉列表，入口红点与预览即时回落
   @StorageLink('systemNoticeRefreshSignal') @Watch('onSystemNoticeRefreshSignal') systemNoticeRefreshSignal: number = 0;
+  // 从二级页返回（Index.onPageShow 自增）→ 前台复位信封图标，让「合上」替换动画
+  // 在页面可见时播放（后台复位会直接跳变、无过渡，真机反馈生硬）
+  @StorageLink('systemNoticeReturnSignal') @Watch('onSystemNoticeReturn') systemNoticeReturnSignal: number = 0;
   // 举报处置/内容审核后自增（后端已同步「举报中心」置顶消息的待处理数）
   // → 本页重拉列表，举报中心入口的文案即时刷新
   @StorageLink('reportCenterRefreshSignal') @Watch('onReportCenterRefreshSignal') reportCenterRefreshSignal: number = 0;
@@ -259,6 +280,10 @@ export struct MessagePage {
   }
 
   aboutToDisappear(): void {
+    if (this.shortcutPulseTimer !== -1) {
+      clearTimeout(this.shortcutPulseTimer);
+      this.shortcutPulseTimer = -1;
+    }
     if (this.tabPulseTimer !== 0) {
       clearTimeout(this.tabPulseTimer);
       this.tabPulseTimer = 0;
@@ -307,10 +332,28 @@ export struct MessagePage {
 
   // 从系统通知页返回（该页进入即把系统通知全标已读）→ 重拉列表，
   // 让「系统通知」入口的红点与预览在不切页的情况下即时刷新
-  onSystemNoticeRefreshSignal(): void {
+onSystemNoticeRefreshSignal(): void {
     if (this.token !== '') {
       this.loadFirst();
     }
+  }
+
+  // 从二级页返回（Index.onPageShow 自增）→ 前台复位信封为闭合态：
+  // ⚠️ 不能立即复位——onPageShow 触发的瞬间路由转场还没结束、官方栏尚未恢复可见，
+  // 此时改状态仍属「不可见期变更」，返回时直接套闭合图标、看不到合上动画（真机实锤）。
+  // 延迟 320ms（转场约 250-300ms 完成）再复位，保证「合上」替换动画在栏可见时播放：
+  // 返回后先看到拆开信封，约 0.32s 后播放 envelope_open → envelope 过渡。
+  onSystemNoticeReturn(): void {
+    // 返回后等转场结束（320ms）→ 在栏可见时切回闭合信封，并打开 420ms 动画窗口：
+    // 由同一个 ReplaceSymbolEffect 播放 envelope_open → envelope 的平滑交叉过渡
+    // （旧版反向把 effect 换成 Bounce 且 isActive=false，图标瞬间跳变所以生硬）。
+    setTimeout((): void => {
+      this.noticeIconOpen = false;
+      this.noticeAnimActive = true;
+      setTimeout((): void => {
+        this.noticeAnimActive = false;
+      }, 420);
+    }, 320);
   }
 
   // 举报处置 / 内容审核后（后端已把「举报中心」待处理数写回置顶消息）→ 重拉列表，
@@ -822,8 +865,8 @@ export struct MessagePage {
   }
 
   // ===== 系统通知（所有登录用户）=====
-  // 三类互动视图之外的 system 消息（审核结果、举报回执等）在此有唯一入口：
-  // 点开进「系统通知」页可读；该页进入即全部标读，返回时经刷新信号让本页入口红点即时回落。
+  // 入口已上移到标题栏右上角官方圆钮（envelope，2026-11-26 用户拍板删固定横栏）；
+  // 本段仅保留标读联动所需的数据链路（systemList / fetchSystemList / isSystemNotice）。
   private systemNoticeItem(): NotificationItem | undefined {
     for (const it of this.systemList) {
       if (this.isSystemNotice(it)) {
@@ -866,8 +909,8 @@ export struct MessagePage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/SystemNoticePage' });
   }
 
-  // 置顶入口（举报中心 + 系统通知）：渲染在列表内容的最前面，
-  // 「置顶但不固定」—— 随列表一起滚动，而不是钉在视口顶部常驻。
+  // 置顶入口（举报中心）：渲染在列表内容的最前面，「置顶但不固定」——随列表一起滚动。
+  // 系统通知固定横栏已删（用户拍板 2026-11-26）：入口改由标题栏右上角官方圆钮（信封图标）承担。
   @Builder
   pinnedEntries() {
     // 举报中心（管理员，唯一处置台）
@@ -877,30 +920,6 @@ export struct MessagePage {
       }
       .width('100%')
     }
-
-    // 系统通知：三类互动视图之外的 system 消息（审核结果/举报回执）唯一入口
-    Column() {
-      this.systemNoticeEntry()
-    }
-    .width('100%')
-  }
-
-  // 系统通知常驻入口（与举报中心入口同款 MessageRow 样式）
-  @Builder
-  systemNoticeEntry() {
-    MessageRow({
-      title: '系统通知',
-      subtitle: this.systemNoticeSubtitle(),
-      time: this.systemNoticeTime(),
-      useIcon: true,
-      icon: notifIconRes('system'),
-      unread: this.systemNoticeUnread(),
-      titleMaxLines: 1,
-      subtitleMaxLines: 1,
-      action: (): void => {
-        this.onSystemNoticeClick();
-      },
-    })
   }
 
   // 举报中心常驻入口（图标与设置页「举报中心」一致，指向同一页）
@@ -911,7 +930,7 @@ export struct MessagePage {
       subtitle: this.reportCenterSubtitle(),
       time: this.reportCenterTime(),
       useIcon: true,
-      icon: resolveActionIcon('book'),
+      iconSymbol: resolveActionIcon('book'),
       unread: this.reportCenterUnread(),
       titleMaxLines: 1,
       subtitleMaxLines: 1,
@@ -1000,6 +1019,7 @@ export struct MessagePage {
     }
   }
 
+
   // 「全部已读」入口统一分流：通知分段 → 通知全读；私信分段 → 会话全读（互不影响）
   onMarkAllPressed(): void {
     if (this.dmTabIndex === 1) {
@@ -1063,6 +1083,15 @@ export struct MessagePage {
             this.dmTabIndex = 0;
           }
           this.activeFilter = shortcut.key;
+          // 点击时对该图标播官方 Scale 脉冲（isActive 窗口 420ms，播后复位；信封同款）
+          this.shortcutPulseKey = shortcut.key;
+          if (this.shortcutPulseTimer !== -1) {
+            clearTimeout(this.shortcutPulseTimer);
+          }
+          this.shortcutPulseTimer = setTimeout((): void => {
+            this.shortcutPulseTimer = -1;
+            this.shortcutPulseKey = '';
+          }, 420);
         },
       }) {
         Column({ space: SpaceTokens.inline }) {
@@ -1073,29 +1102,31 @@ export struct MessagePage {
             // color：深色 semantic_red #FF453A 是亮底，系统默认白字只有 3.41:1，换 onDanger 墨字（5.50:1）
             style: { badgeColor: $r('app.color.semantic_red'), color: ColorTokens.onDanger, badgeSize: 14 },
           }) {
-            Image(resolveActionIcon(shortcut.icon))
-              .width(34)
-              .height(34)
-              .objectFit(ImageFit.Contain)
+            SymbolGlyph(resolveActionIcon(this.activeFilter === shortcut.key && shortcut.iconFill.length > 0
+              ? shortcut.iconFill
+              : shortcut.icon))
+              .fontSize(34)
+              // 点击筛选时图标轮廓→实心形态替换（官方 ReplaceSymbolEffect 交叉过渡，信封拆信
+              // 同款——上一版 Scale 无形态变化，2026-11-26 用户反馈改回形态动画）。
+              .symbolEffect(new ReplaceSymbolEffect(), this.shortcutPulseKey === shortcut.key)
               // 静态配色（icon/brand）：本行在内容区画布上，滚动带模糊阈值的状态色切换
               // 会在半露出时闪白（切白是标题栏模糊背板专用语义），不用
-              .fillColor(this.activeFilter === shortcut.key ? ColorTokens.brand : ColorTokens.icon)
+              .fontColor([this.activeFilter === shortcut.key ? ColorTokens.brand : ColorTokens.icon])
           }
           Text(shortcut.label)
             .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
             .fontWeight(this.activeFilter === shortcut.key ? TypeTokens.headline.weight : TypeTokens.overline.weight)
             .lineHeight(TypeTokens.overline.lineHeight)
             .letterSpacing(TypeTokens.overline.tracking)
-            // 选中态：字色回 primary（brand 字压 brandTint 底深色只有 3.58:1，11px 不达 AA），
-            // 「选中」的身份交给 brandTint 底 + brand 图标 + 加粗 + 微放大。
+            // 选中态字色：字色回 primary（brand 字在浅底上对比不足）；选中身份由
+            // brand 图标 + 加粗 + 微放大承担（用户拍板 2026-11-25：去掉选中态背景板，
+            // 原 brandTint 底已移除，只留图标与文字）
             .fontColor(this.activeFilter === shortcut.key ? ColorTokens.primary : ColorTokens.icon)
             .maxLines(1)
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)
         .padding({ top: SpaceTokens.xs, bottom: SpaceTokens.xs })
-        .backgroundColor(this.activeFilter === shortcut.key ? ColorTokens.brandTint : Color.Transparent)
-        .borderRadius(RadiusTokens.md)
         .scale({
           x: this.activeFilter === shortcut.key && !this.shouldReduceMotion() ? 1.03 : 1,
           y: this.activeFilter === shortcut.key && !this.shouldReduceMotion() ? 1.03 : 1,
@@ -1114,7 +1145,7 @@ export struct MessagePage {
   guestState() {
     Column() {
       EmptyState({
-        icon: resolveActionIcon('lock'),
+        iconSymbol: resolveActionIcon('lock'),
         title: '未登录',
         message: '登录后可查看赞与收藏、关注、评论和私信等消息',
         actionLabel: '去登录',
@@ -1179,7 +1210,7 @@ export struct MessagePage {
           // 未选会话 / 已切走消息页（右栏停挂载，轮询随之停止）
           Column() {
             EmptyState({
-              icon: resolveActionIcon('send'),
+              iconSymbol: resolveActionIcon('send'),
               title: this.splitPeerId > 0 ? '会话已暂停' : '选择一条会话',
               message: this.splitPeerId > 0 ? '回到消息页继续' : '会话会在这里展开，列表与聊天同屏',
             })
@@ -1246,7 +1277,7 @@ export struct MessagePage {
     } else if (this.conversations.length === 0) {
       Column() {
         EmptyState({
-          icon: resolveActionIcon('send'),
+          iconSymbol: resolveActionIcon('send'),
           title: '还没有私信',
           message: '去他人主页发起聊天吧',
         })
@@ -1255,7 +1286,7 @@ export struct MessagePage {
       .width('100%')
       .justifyContent(FlexAlign.Center)
     } else {
-      Refresh({ refreshing: $$this.dmRefreshing, builder: this.msgRefreshBuilder, offset: 80, friction: 48 }) {
+      Refresh({ refreshing: $$this.dmRefreshing, builder: this.dmRefreshBuilder, offset: 80, friction: 48 }) {
         // 私信会话列表：Scroll 单列（懒加载 List 实测把滚动终点钳制在底部非安全区之上、
         // 露出窗口底色横带截断末行，Scroll 滚动范围天然到物理屏底）。
         // scroller 显式挂载：bindToScrollable 驱动标题栏渐变模糊；Refresh/Scroll 均需关裁切（穿底链路）
@@ -1357,6 +1388,14 @@ export struct MessagePage {
       blurEffectiveStartOffset: LengthMetrics.vp(0),
       blurEffectiveEndOffset: LengthMetrics.vp(MESSAGE_BLUR_END_VP),
     };
+    // 官方菜单项图标色两态各写一遍：originalStyle 只管 scroll 特效生效之前，接管后改读
+    // scrollEffectStyle，不传就用 HDS 默认白字（基准 §7.6.28 第 2 条，消息页曾实测掉到 1.88:1）。
+    const restContentStyle: HdsTitleBarContentStyle = {
+      menuStyle: { iconColor: ColorTokens.primary } as HdsNavigationIconItemStyle,
+    };
+    const blurContentStyle: HdsTitleBarContentStyle = {
+      menuStyle: { iconColor: ColorTokens.primary } as HdsNavigationIconItemStyle,
+    };
     const style: TitleBarStyleOptions = {
       scrollEffectOpts: scrollEffect,
       originalStyle: {
@@ -1366,7 +1405,9 @@ export struct MessagePage {
           blurRadius: this.msgBarScrolled ? MESSAGE_BLUR_RADIUS : 0,
           maskExtraHeight: 0,
         },
+        contentStyle: restContentStyle,
       },
+      scrollEffectStyle: { contentStyle: blurContentStyle },
     };
     const content: TitleBarContentOptions = {
       stackBuilder: (): void => { this.messageBrandRow(); },
@@ -1378,6 +1419,11 @@ export struct MessagePage {
         height: MESSAGE_TAB_ROW_HEIGHT,
       } as BottomBuilderParams,
     };
+    // 「全部已读」交给官方 content.menu 圆钮（图标钮，与首页搜索钮逐项同构 = 同款玻璃珠：
+    // 40vp 圆 / 栏级 EXQUISITE 折射渲染 / iconColor 两态 primary）。登录态才挂。
+    if (this.markAllVisible()) {
+      content.menu = { value: this.messageMenuItems() } as HdsNavigationMenuContentOptions;
+    }
     // 栏级 EXQUISITE 材质（同「我的」页 profileSystemMaterial）：作用于整条标题栏——
     // 分段栏住在 bottomBuilder 行内，其区域由此获得同款沉浸磨砂/折射表面（用户拍板对齐）。
     // 分段栏自身的通用组件材质（ULTRA_THIN）已撤：两轨不等价且叠加会成两层玻璃。
@@ -1408,6 +1454,62 @@ export struct MessagePage {
     };
   }
 
+  // 标题栏官方菜单项（图标钮，官方 content.menu 槽，华为官方图标库 SymbolGlyphModifier 承载）：
+  // [0] 系统通知入口（envelope 信封 → 点按拆信 envelope_open）+ [1] 全部已读（叠层双面勾）。
+  // 官方槽按数组从左到右排布，渲染为并排两颗圆钮（同 PostDetailView 的 [分享, 更多] 形态），
+  // 材质/尺寸/位置全由官方栏级 EXQUISITE 承担。fontSize(24) 对齐全站图标基准（IconTokens.standard）；
+  // fontColor 由 modifier 自带 primary，menuStyle 两态 iconColor 仍保留作双保险。
+  // 点击动画（方案 A，用户拍板 2026-11-26）：官方符号动画 ReplaceSymbolEffect——点按信封时
+  // icon 由 envelope 替换为 envelope_open，官方内置替换过渡播放「拆信」动画（SymbolGlyphModifier
+  // 继承 SymbolGlyphAttribute，symbolEffect 原生可用）。
+  private messageMenuItems(): Array<HdsNavigationMenuItemOptions> {
+    const noticeContent: HdsNavigationIconOptions = {
+      icon: new SymbolGlyphModifier(this.noticeIconOpen ? $r('sys.symbol.envelope_open') : $r('sys.symbol.envelope'))
+        // 正反共用 ReplaceSymbolEffect（官方交叉替换过渡 = 平滑）；isActive 由动画窗口
+        // noticeAnimActive 控制，图标切换瞬间播放一次、窗口结束复位
+        // （避免了旧版反向 isActive 恒 false 导致图标瞬间跳变、生硬）。
+        .symbolEffect(new ReplaceSymbolEffect(), this.noticeAnimActive)
+        .fontSize(24)
+        .fontColor([ColorTokens.primary]),
+      label: '系统通知',
+      action: (): void => {
+        // 防重：连续点击只认第一次（避免多次 pushUrl 与多次替换动画叠加 → 图标重叠）
+        if (this.noticeTapLocked) {
+          return;
+        }
+        this.noticeTapLocked = true;
+        // 拆信动画先行：打开 420ms 动画窗口 + 切到 envelope_open，260ms 后再跳页
+        // （否则 pushUrl 的页面转场会立刻盖掉动画）
+        this.noticeAnimActive = true;
+        this.noticeIconOpen = true;
+        setTimeout((): void => {
+          // 系统通知独立页（与通知列表「系统通知」行同一路由）
+          this.getUIContext().getRouter().pushUrl({ url: 'pages/SystemNoticePage' });
+        }, 260);
+        // 导航锁覆盖到转场结束（900ms）再释放：260ms 跳页时释放会让转场中的第二次点击
+        // 再次 pushUrl → 连续打开两个系统通知页（用户实测双跳）。
+        setTimeout((): void => {
+          this.noticeTapLocked = false;
+        }, 900);
+        setTimeout((): void => {
+          this.noticeAnimActive = false;
+        }, 420);
+        // 反向（合上）动画由 onSystemNoticeReturn 负责：返回转场结束后合上 + 同款替换过渡。
+      },
+    };
+    const markAllContent: HdsNavigationIconOptions = {
+      icon: new SymbolGlyphModifier($r('sys.symbol.checkmark_square_on_square')).fontColor([ColorTokens.primary])
+        .fontSize(24)
+        .fontColor([ColorTokens.primary]),
+      label: '全部已读',
+      action: (): void => {
+        // 按当前分段分流：通知全读 / 私信全读（私信分段显示后原信号绕行不再必要，直调）
+        this.onMarkAllPressed();
+      },
+    };
+    return [{ content: noticeContent }, { content: markAllContent }];
+  }
+
   // stackBuilder 顶栏行：「消息」标题 + 「全部已读」（仅通知分段且已登录；原 Index.messageTitleBar 迁入）。
   // 点击递增 markAllSeq 信号，由本组件 @Watch 承接实际标记动作。
   // 标题文字两态恒为 token 色（不再滚动切白）：IMMERSIVE+EXQUISITE 栏面在浅色模式是亮的，
@@ -1428,32 +1530,7 @@ export struct MessagePage {
         // 两态都用 token：IMMERSIVE+EXQUISITE 的模糊栏面是亮的（浅色模式），
         // 切白会隐形（首页同根因退役切白）；token 自带深浅色适配（浅=深墨/深=浅色）
         .fontColor(ColorTokens.primary)
-      if (this.markAllVisible()) {
-        Pressable({
-          visualHeight: LayoutTokens.segmentedHeight,
-          touchTargetHeight: LayoutTokens.minTouchTarget,
-          action: (): void => {
-            // 按当前分段分流：通知全读 / 私信全读（私信分段显示后原信号绕行不再必要，直调）
-            this.onMarkAllPressed();
-          },
-        }) {
-          Text('全部已读')
-            // 胶囊形态对齐圈子页「发现圈子」：caption + secondary 文字、36vp 高、md 内边距、
-            // pill 圆角；表面 = 沉浸玻璃配方·文字药丸档（THICK+光效，材质生效时 sunken 让位透明，
-            // 低版本落回 sunken 灰底，与发现圈子的「材质+兜底」双层结构同构）
-            .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-            .fontWeight(TypeTokens.caption.weight)
-            .fontColor(ColorTokens.secondary)
-            .height(LayoutTokens.segmentedHeight)
-            .padding({ left: SpaceTokens.md, right: SpaceTokens.md })
-            .textAlign(TextAlign.Center)
-            .backgroundColor(isSystemMaterialActive() ? Color.Transparent : ColorTokens.sunken)
-            .borderRadius(RadiusTokens.pill)
-            // 沉浸玻璃配方·文字药丸档：标题栏子树内出图；secondary 色随主题翻浅，玻璃面上可读
-            .attributeModifier(this.markAllPillModifier)
-            .accessibilityText('全部已读')
-        }
-      }
+
     }
     .width('100%')
     // ⚠️ 高度撑满 MINI 标题区（系统定值，同首页品牌块 56 顶格）：标题区高度不可压缩，
@@ -1488,7 +1565,7 @@ export struct MessagePage {
   // 只在真正进入刷新时点亮：不再用 onStateChange 的 Drag/OverDrag 驱动——滚动回弹/
   // Swiper 另一页的 Refresh 手势都可能上报 Drag，把「刷新中…」在普通滚动时带亮（用户反馈）。
   @Builder
-  msgRefreshBuilder(): void {
+  dmRefreshBuilder(): void {
     Row({ space: SpaceTokens.inline }) {
       LoadingProgress().width(IconTokens.compact).height(IconTokens.compact)
       Text('刷新中…')
@@ -1498,8 +1575,25 @@ export struct MessagePage {
         .letterSpacing(TypeTokens.caption.tracking)
         .fontColor(ColorTokens.secondary)
     }
-    .opacity((this.notifRefreshing || this.dmRefreshing) ? 1 : 0)
-    .hitTestBehavior((this.notifRefreshing || this.dmRefreshing) ? HitTestMode.Default : HitTestMode.None)
+    .opacity(this.dmRefreshing ? 1 : 0)
+    .hitTestBehavior(this.dmRefreshing ? HitTestMode.Default : HitTestMode.None)
+    .offset({ y: this.messageListInset() + SpaceTokens.sm })
+    // ↑ messageListInset 已含分段行高：指示器落在分段栏之下的内容区顶部（栏已回标题栏）
+  }
+
+  @Builder
+  notifRefreshBuilder(): void {
+    Row({ space: SpaceTokens.inline }) {
+      LoadingProgress().width(IconTokens.compact).height(IconTokens.compact)
+      Text('刷新中…')
+        .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
+        .fontWeight(TypeTokens.caption.weight)
+        .lineHeight(TypeTokens.caption.lineHeight)
+        .letterSpacing(TypeTokens.caption.tracking)
+        .fontColor(ColorTokens.secondary)
+    }
+    .opacity(this.notifRefreshing ? 1 : 0)
+    .hitTestBehavior(this.notifRefreshing ? HitTestMode.Default : HitTestMode.None)
     .offset({ y: this.messageListInset() + SpaceTokens.sm })
     // ↑ messageListInset 已含分段行高：指示器落在分段栏之下的内容区顶部（栏已回标题栏）
   }
@@ -1663,38 +1757,42 @@ export struct MessagePage {
               .justifyContent(FlexAlign.Center)
             } else if (this.getFilteredList().length === 0) {
               // 展示侧为空（含：没有该类型通知、或管理员的通知只剩已收敛到
-              // 举报中心入口的消息）→ 空态，但常驻入口仍要可点
-              Scroll() {
+              // 举报中心入口的消息）→ 空态，但常驻入口仍要可点。
+              //
+              // 纵向口径以私信分段为基准（用户拍板 2026-11-29）：私信空态是 layoutWeight(1)
+              // 整页居中，中心 = 视口高/2。通知空态此前待在滚动内容流里，被快捷筛选行（≈80vp）
+              // 与置顶入口（仅管理员，≈70vp）整体下推，且 minHeight 320 容器又在流内居中——
+              // 两个分段因此错位（管理员账号最明显）。现改为覆盖层整页居中，与私信同基准。
+              // 空态无列表可滚，快筛行/置顶入口留在贴顶布局层即可，不再需要 Scroll。
+              // 覆盖层整宽透明且自身无交互，必须放行命中，否则会压住下方入口点击
+              // （同 ProfilePage 空态 offset 覆盖层的 Transparent 先例）。
+              Stack({ alignContent: Alignment.TopStart }) {
                 Column({ space: SpaceTokens.none }) {
                   this.messageShortcutsRow()
                   this.pinnedEntries()
-                  Column() {
-                    EmptyState({
-                      title: '暂无此类通知',
-                      message: '新的互动会显示在这里',
-                    })
-                  }
-                  .width('100%')
-                  .constraintSize({ minHeight: 320 })
-                  .justifyContent(FlexAlign.Center)
                 }
                 .width('100%')
-                .constraintSize({ minHeight: '100%' })
                 .padding({
                   left: SpaceTokens.sm,
                   right: SpaceTokens.sm,
                   top: this.messageListInset(),
-                  bottom: SpaceTokens.sm,
                 })
+
+                Column() {
+                  EmptyState({
+                    title: '暂无此类通知',
+                    message: '新的互动会显示在这里',
+                  })
+                }
+                .width('100%')
+                .height('100%')
+                .justifyContent(FlexAlign.Center)
+                .hitTestBehavior(HitTestMode.Transparent)
               }
-              .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-              .scrollable(ScrollDirection.Vertical)
-              .clip(false)
               .width('100%')
               .layoutWeight(1)
-              .scrollBar(BarState.Off)
             } else {
-              Refresh({ refreshing: $$this.notifRefreshing, builder: this.msgRefreshBuilder, offset: 80, friction: 48 }) {
+              Refresh({ refreshing: $$this.notifRefreshing, builder: this.notifRefreshBuilder, offset: 80, friction: 48 }) {
               // 通知列表：Scroll 单列（懒加载 List 会把滚动终点钳制在底部非安全区之上，
               // 露出窗口底色横带截断末行；Scroll 滚动范围天然到物理屏底）。
               // scroller 显式挂载：bindToScrollable 驱动标题栏渐变模糊；Refresh/Scroll 均需关裁切

@@ -2,6 +2,10 @@ import { ColorTokens } from '../design/tokens/color';
 import { TypeTokens } from '../design/tokens/type';
 import { ratePost, PostRatingResult } from '../services/api';
 
+// 两段动画窗口（C-ICON-MORPH-ROUNDTRIP@1）：正向段 420ms → 反向段 420ms → 840ms 结束
+const ANIM_FORWARD_MS: number = 420;
+const ANIM_REVERSE_MS: number = 420;
+
 // 帖子社区评分胶囊（2026-10-29 替代作者主观「推荐指数」主视觉）：
 // 胶囊 = ★均值 · N人（无人打分 = 「评分」引导位），挂在详情页标题区体裁行右侧；
 // 打分条默认展开（2026-11-24，半星打分：5 颗星、每颗左右半区各 0.5 步进），点星即提交
@@ -20,6 +24,53 @@ export struct PostRatingPill {
   // 打分条默认展开（2026-11-24：点星即评分的引导前置，胶囊点击变为收起/再展开开关）
   @State private expanded: boolean = true;
   @State private submitting: boolean = false;
+  // 胶囊星图标的两态形态（star_fill ↔ star）播放窗口 + 点击锁（连点只认第一次）
+  @State private starAnimActive: boolean = false;
+  // 正向段形态（空心 star）：基态保持既有实心星，正向段交叉替换一次、反向段再变回实心
+  @State private starMorphActive: boolean = false;
+  private starTapLocked: boolean = false;
+  private starForwardTimer: number = 0;
+  private starReverseTimer: number = 0;
+
+  aboutToDisappear(): void {
+    if (this.starForwardTimer !== 0) clearTimeout(this.starForwardTimer);
+    if (this.starReverseTimer !== 0) clearTimeout(this.starReverseTimer);
+    this.starForwardTimer = 0;
+    this.starReverseTimer = 0;
+  }
+
+  // 胶囊点击：正向段开窗口 + 加锁 → 反向段保持窗口重建（形态回退）→ 840ms 关窗口解锁
+  private triggerPillTap(): void {
+    if (this.starTapLocked) {
+      return;
+    }
+    this.starTapLocked = true;
+    this.starAnimActive = true;
+    this.starMorphActive = true;
+    if (this.starForwardTimer !== 0) clearTimeout(this.starForwardTimer);
+    if (this.starReverseTimer !== 0) clearTimeout(this.starReverseTimer);
+    this.starForwardTimer = setTimeout((): void => {
+      this.starForwardTimer = 0;
+      // animActive 保持 true：窗口内形态回退到 star_fill → 播放反向交叉过渡
+      this.starMorphActive = false;
+      this.starReverseTimer = setTimeout((): void => {
+        this.starAnimActive = false;
+        this.starTapLocked = false;
+        this.starReverseTimer = 0;
+      }, ANIM_REVERSE_MS) as number;
+    }, ANIM_FORWARD_MS) as number;
+    if (this.expanded) {
+      this.expanded = false;
+      return;
+    }
+    if (this.postId <= 0) {
+      return;
+    }
+    // 登录门控在宿主：未登录时宿主拉起登录页且不展开
+    if (this.onExpandRequest()) {
+      this.expanded = true;
+    }
+  }
 
   // 我的评分显示（星，一位小数）：0 = 未打
   private myStars(): number {
@@ -61,9 +112,17 @@ export struct PostRatingPill {
   build() {
     Column({ space: 6 }) {
       Row({ space: 4 }) {
-        Text('★')
-          .fontSize(13).fontFamily($r('app.string.font_family'))
-          .fontColor(ColorTokens.brandPress)
+        // 重建触发范式：播放窗口内重建 SymbolGlyph，ReplaceSymbolEffect 首次挂载即播 star↔star_fill
+        if (this.starAnimActive) {
+          SymbolGlyph(this.starMorphActive ? $r('sys.symbol.star') : $r('sys.symbol.star_fill'))
+            .fontSize(13)
+            .fontColor([ColorTokens.brandPress])
+            .symbolEffect(new ReplaceSymbolEffect(), true)
+        } else {
+          SymbolGlyph($r('sys.symbol.star_fill'))
+            .fontSize(13)
+            .fontColor([ColorTokens.brandPress])
+        }
         Text(this.ratingAvg !== null && this.ratingAvg !== undefined
           && this.ratingAvg > 0
           ? this.ratingAvg.toFixed(1) + (this.ratingCount > 0 ? ' · ' + this.ratingCount + '人' : '')
@@ -76,17 +135,7 @@ export struct PostRatingPill {
       .borderRadius(10)
       .padding({ left: 8, right: 8, top: 3, bottom: 3 })
       .onClick((): void => {
-        if (this.expanded) {
-          this.expanded = false;
-          return;
-        }
-        if (this.postId <= 0) {
-          return;
-        }
-        // 登录门控在宿主：未登录时宿主拉起登录页且不展开
-        if (this.onExpandRequest()) {
-          this.expanded = true;
-        }
+        this.triggerPillTap();
       })
 
       if (this.expanded) {

@@ -266,6 +266,8 @@ function getFloatingTopButtonMaterial(): uiMaterial.Material {
  * 顶部常驻按钮的沉浸光感修饰器（**保留材质自带投影**）。
  * 只用于「容器给了下方留白、不会裁切投影」的标题栏；
  * HdsNavigation bottomBuilder 一类的窄行仍用 TopButtonMaterialModifier。
+ * 档位：浮面钮档 · ULTRA_THIN · 带影 · 无光效。
+ * 使用处：SearchPanel（搜索框 + 提交钮）、SearchResultPage、Index。
  */
 export class FloatingTopButtonMaterialModifier implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(instance: CommonAttribute): void {
@@ -380,4 +382,49 @@ export function getSegmentImmersiveMaterial(): uiMaterial.Material | undefined {
     });
   }
   return segmentImmersiveMaterial;
+}
+
+/**
+ * 标题栏输入框（长条）的沉浸光感修饰器：复用分段栏 THICK 档（带影 + 光效）。
+ * 档位谱系：THICK · 带影 · 光效 · 标题栏输入框/分段栏 —— 组件级材质里最接近
+ * 栏级 EXQUISITE 玻璃珠的一档（圆钮的折射玻璃珠只能渲染在官方 backIcon/content.menu 上）。
+ * 低版本设备（API < 26）门禁不通过：不设置材质，组件回退其自带默认样式。
+ */
+export class TitleBarThickMaterialModifier implements AttributeModifier<CommonAttribute> {
+  applyNormalAttribute(instance: CommonAttribute): void {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      instance.systemMaterial(getSegmentImmersiveMaterial());
+    }
+  }
+}
+
+// 内容区底部悬浮操作栏（系统通知页底栏）档位：沉浸光感设计指南·场景规范「底部悬浮 → THIN(1)」。
+// 静态承载容器：interactive=false（按压反馈由栏内官方 Button 的 stateEffect 承担）；
+// 保留投影（底栏自带底部净空 margin，不在会被裁切的窄行内）；无整栏光效需求。
+let noticeBarImmersiveMaterial: uiMaterial.Material | null = null;
+
+function getNoticeBarImmersiveMaterial(): uiMaterial.Material {
+  if (noticeBarImmersiveMaterial === null) {
+    noticeBarImmersiveMaterial = createImmersiveMaterial({
+      style: uiMaterial.ImmersiveStyle.THIN,
+      interactive: false,
+      applyShadow: true,
+      useLightEffect: false,
+    });
+  }
+  return noticeBarImmersiveMaterial;
+}
+
+/**
+ * 内容区底部悬浮操作栏的沉浸光感修饰器（THIN 档）。
+ * ⚠️ 载体边界：2026-10-26 真机实验曾证伪「systemMaterial 挂 NavBarContent 下自绘覆盖层」不出图
+ * （当时整颗胶囊消失）；本档 2026-11-29 在 API 26 真机复核，出图与否以像素判定为准。
+ * 使用处在 isSystemMaterialActive() 为真时撤掉自绘模糊与兜底色，让位给系统材质。
+ */
+export class NoticeBarMaterialModifier implements AttributeModifier<CommonAttribute> {
+  applyNormalAttribute(instance: CommonAttribute): void {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      instance.systemMaterial(getNoticeBarImmersiveMaterial());
+    }
+  }
 }

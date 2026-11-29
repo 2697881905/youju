@@ -45,6 +45,90 @@ export struct PublishModePanel {
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
 
   @State zone: FeedZone = 'insight';
+  // 意图卡持久两态（design.md §5.1）：morph 保持第二形态直到形式弹窗关闭（选形式跳页则由
+  // 返回信号复位）；animActive 只在切形态瞬间开 420ms 播放窗口，形态保持期间关闭。
+  @State iconMorphZone: string = '';
+  @State iconAnimZone: string = '';
+  // 跳发布页后回到本页的复位信号（C-NAV-RETURN-SIGNAL@1，AppStorage 'navReturnSignal'）。
+  @StorageLink('navReturnSignal') @Watch('onNavReturn') navReturnSignal: number = 0;
+  // 点击锁：连续点只认第一次，防重复弹窗与动画叠加。
+  private cardTapLocked: boolean = false;
+  private cardForwardTimer: number = -1;
+  private cardReverseTimer: number = -1;
+  // 弹窗延迟一档，先让形态变化可见再弹。
+  private cardActionTimer: number = -1;
+  // 形式按钮被点（跳发布页）：弹窗关闭时不做反向复位，交给返回信号。
+  private dialogSelected: boolean = false;
+
+  aboutToDisappear(): void {
+    if (this.cardForwardTimer >= 0) {
+      clearTimeout(this.cardForwardTimer);
+      this.cardForwardTimer = -1;
+    }
+    if (this.cardReverseTimer >= 0) {
+      clearTimeout(this.cardReverseTimer);
+      this.cardReverseTimer = -1;
+    }
+    if (this.cardActionTimer >= 0) {
+      clearTimeout(this.cardActionTimer);
+      this.cardActionTimer = -1;
+    }
+    this.iconMorphZone = '';
+    this.iconAnimZone = '';
+    this.cardTapLocked = false;
+    this.dialogSelected = false;
+  }
+
+  // 点意图卡：morph 持久置第二形态，正向窗口 420ms 后只关 animActive（形态保持）。
+  private setIconMorph(zone: FeedZone): void {
+    if (this.cardForwardTimer >= 0) {
+      clearTimeout(this.cardForwardTimer);
+      this.cardForwardTimer = -1;
+    }
+    if (this.cardReverseTimer >= 0) {
+      clearTimeout(this.cardReverseTimer);
+      this.cardReverseTimer = -1;
+    }
+    this.iconMorphZone = zone;
+    this.iconAnimZone = zone;
+    this.cardForwardTimer = setTimeout((): void => {
+      this.cardForwardTimer = -1;
+      this.iconAnimZone = '';
+    }, 420);
+  }
+
+  // 状态结束（弹窗取消 / 从发布页返回）：反向段——morph 回基础形态但窗口保持，让 if 分支
+  // 重建 base 并播一次 Replace；420ms 后关窗口并解锁。
+  private resetIconMorph(): void {
+    if (this.iconMorphZone === '' && this.iconAnimZone === '') {
+      return;
+    }
+    const zone: string = this.iconMorphZone !== '' ? this.iconMorphZone : this.iconAnimZone;
+    if (this.cardForwardTimer >= 0) {
+      clearTimeout(this.cardForwardTimer);
+      this.cardForwardTimer = -1;
+    }
+    if (this.cardReverseTimer >= 0) {
+      clearTimeout(this.cardReverseTimer);
+      this.cardReverseTimer = -1;
+    }
+    this.iconMorphZone = '';
+    this.iconAnimZone = zone;
+    this.cardReverseTimer = setTimeout((): void => {
+      this.cardReverseTimer = -1;
+      this.iconAnimZone = '';
+      this.cardTapLocked = false;
+    }, 420);
+  }
+
+  onNavReturn(): void {
+    this.resetIconMorph();
+  }
+
+  // 两张意图卡的第二形态（官方符号：魔法棒实心 / 便签实心）。
+  private zoneMorphIcon(zone: FeedZone): Resource {
+    return zone === 'insight' ? $r('sys.symbol.wand_and_stars_fill') : $r('sys.symbol.notepad_fill');
+  }
 
   private zoneLabel(): string {
     return this.zone === 'insight' ? '干货' : '随记';
@@ -58,6 +142,7 @@ export struct PublishModePanel {
   //   按钮文案，观感即选项列表
   private showModeDialog(zone: FeedZone): void {
     this.zone = zone;
+    this.dialogSelected = false;
     // 三钮统一中性浅灰（用户拍板 2026-11-24：不用 tint 分色，统一 sunken 底 + primary 字）。
     this.getUIContext().showAlertDialog({
       title: '发' + this.zoneLabel(),
@@ -66,25 +151,43 @@ export struct PublishModePanel {
       message: '',
       autoCancel: true,
       buttonDirection: DialogButtonDirection.VERTICAL,
+      // 点遮罩/返回键取消（autoCancel）在此回调：意图卡反向复位到基础形态。
+      // 按钮 action 触发的关闭同样走这里，此时 dialogSelected 已置 true —— 跳发布页路径
+      // 保持 morph，由 Index 返回信号复位。
+      onWillDismiss: (action: DismissDialogAction): void => {
+        action.dismiss();
+        if (!this.dialogSelected) {
+          this.resetIconMorph();
+        }
+      },
       buttons: [
         {
           value: '图文',
           // subtle 中性浅灰（浅 #F2F2F4 / 深 #232326）：sunken 深色是 #0D0D0F 近纯黑，用户真机否决
           backgroundColor: ColorTokens.subtle,
           fontColor: ColorTokens.primary,
-          action: (): void => { this.onSelect('photo', zone); },
+          action: (): void => {
+            this.dialogSelected = true;
+            this.onSelect('photo', zone);
+          },
         },
         {
           value: '视频',
           backgroundColor: ColorTokens.subtle,
           fontColor: ColorTokens.primary,
-          action: (): void => { this.onSelect('video', zone); },
+          action: (): void => {
+            this.dialogSelected = true;
+            this.onSelect('video', zone);
+          },
         },
         {
           value: '长文',
           backgroundColor: ColorTokens.subtle,
           fontColor: ColorTokens.primary,
-          action: (): void => { this.onSelect('text', zone); },
+          action: (): void => {
+            this.dialogSelected = true;
+            this.onSelect('text', zone);
+          },
         },
       ],
     });
@@ -145,31 +248,54 @@ export struct PublishModePanel {
   // 传导异常退化为内容自然高时两段紧排，功能与层级不受损。
   // 意图卡点击：锁定内容区后弹系统三按钮弹窗选形式（原第二屏已删）。
   @Builder
-  zoneCard(zone: FeedZone, title: string, subtitle: string, glyph: string, iconColor: ResourceColor, tintBg: ResourceColor): void {
+  zoneCard(zone: FeedZone, title: string, subtitle: string, icon: Resource, iconColor: ResourceColor): void {
     Pressable({
       fillWidth: true,
       fullResponseRegion: true,
       action: (): void => {
+        if (this.cardTapLocked) {
+          return;
+        }
+        this.cardTapLocked = true;
+        this.setIconMorph(zone);
         this.zone = zone;
-        this.showModeDialog(zone);
+        if (this.cardActionTimer >= 0) {
+          clearTimeout(this.cardActionTimer);
+        }
+        this.cardActionTimer = setTimeout((): void => {
+          this.cardActionTimer = -1;
+          this.showModeDialog(zone);
+        }, 260);
       },
     }) {
       Column({ space: SpaceTokens.base }) {
       Row() {
-        Text(glyph)
-          .fontSize(TypeTokens.title.size)
-          .fontColor(iconColor)
-          .width(GLYPH_SIZE)
-          .height(GLYPH_SIZE)
-          .textAlign(TextAlign.Center)
-          .backgroundColor(tintBg)
-          .borderRadius(RadiusTokens.md)
+        // 图标（用户拍板 2026-11-25 二次调整：去掉 tint 背景板只留 Logo，Logo 放大 22→30；
+        // 干货=wand_and_stars AI 魔法棒、随记=notepad 随手记便签，华为官方图标库）；
+        // 点击时窗口内 if 重建为第二形态，Replace 才有可见的形态变化。
+        Row() {
+          if (this.iconAnimZone === zone) {
+            SymbolGlyph(this.iconMorphZone === zone ? this.zoneMorphIcon(zone) : icon)
+              .fontSize(30)
+              .fontColor([iconColor])
+              .symbolEffect(new ReplaceSymbolEffect(), true)
+          } else {
+            // 形态持久：窗口关闭后仍按 morph 状态渲染（第二形态保持到弹窗关闭）。
+            SymbolGlyph(this.iconMorphZone === zone ? this.zoneMorphIcon(zone) : icon)
+              .fontSize(30)
+              .fontColor([iconColor])
+          }
+        }
+        .width(GLYPH_SIZE)
+        .height(GLYPH_SIZE)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
 
         Blank()
 
-        Text('›')
-          .fontSize(TypeTokens.title.size).fontFamily(TypeTokens.fontFamily)
-          .fontColor(ColorTokens.tertiary)
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(TypeTokens.title.size)
+          .fontColor([ColorTokens.tertiary])
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -214,18 +340,27 @@ export struct PublishModePanel {
       // 底部轻提示行（紧凑单行）：干货=降级路径「可按原文发布」、随记=边界「不调 AI」；
       // ✦ 与文字垂直居中，不再有二级标题行（原「发布前 AI 会做什么」标题与副题重复，已删）。
       Row({ space: SpaceTokens.sm }) {
+        // ✦ 改官方 SymbolGlyph 小图标（按盒渲染，无字体墨迹溢出）：U+2726 字符的字形墨迹
+        // 天生超出常规字符度量——即使并入同一 Text 并锁死高度，墨迹仍溢出绘制、视觉上把
+        // 文案上下边距压得不均（2026-11-26 用户从上下边距看出两卡不一致，此前 UI 树布局
+        // 盒实测 100px=100px 而肉眼仍不等，根因即墨迹溢出）。图标 fontSize=caption 档，
+        // 盒高由文案行高主导；整行（图标+文案）水平居中 → 上下 padding 对称、左右留白
+        // 对称、两卡同高同边距。
         if (zone === 'insight') {
-          Text('✦')
-            .fontSize(16)
-            .fontColor(ColorTokens.brand)
+          SymbolGlyph($r('sys.symbol.wand_and_stars'))
+            .fontSize(TypeTokens.caption.size)
+            .fontColor([ColorTokens.brand])
         }
-
         Text(zone === 'insight' ? '不想整理？可按原文发布' : '不做结构化整理，不调用 AI')
           .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
           .lineHeight(TypeTokens.caption.lineHeight)
+          .height(TypeTokens.caption.lineHeight)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor(zone === 'insight' ? ColorTokens.brand : ColorTokens.warmAccent)
       }
       .width('100%')
+      .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .padding({ left: SpaceTokens.md, right: SpaceTokens.md, top: SpaceTokens.sm, bottom: SpaceTokens.sm })
       .backgroundColor(zone === 'insight' ? ColorTokens.brandTint : ColorTokens.warmSurfacePrimary)
@@ -253,7 +388,7 @@ export struct PublishModePanel {
       Column() {
         this.zoneCard('insight', '发干货',
           'AI 把正文整理成信息块，逐块确认后发出。',
-          '◈', ColorTokens.brand, ColorTokens.brandTint)
+          $r('sys.symbol.wand_and_stars'), ColorTokens.brand)
       }
       .width('100%')
       .layoutWeight(1)
@@ -261,7 +396,7 @@ export struct PublishModePanel {
       Column() {
         this.zoneCard('life', '发随记',
           '轻量记录，写完直接发。',
-          '○', ColorTokens.warmAccent, ColorTokens.warmSurfacePrimary)
+          $r('sys.symbol.notepad'), ColorTokens.warmAccent)
       }
       .width('100%')
       .layoutWeight(1)

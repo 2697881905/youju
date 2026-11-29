@@ -164,16 +164,17 @@ export struct VideoPicker {
               .height(32)
               .color(Color.White)
           }
-          // 删除键：28vp 可视圆底 + 44vp 命中包装（与图片删除键同一形态）。
+          // 删除键：40vp 可视圆底 + 44vp 命中包装（与图片删除键同一形态）。
+          // 图标尺寸统一到按钮图标基准 24（IconTokens.standard，首页搜索圆钮图标档）。
           Row() {
             Row() {
               Image($r('app.media.close_x_white'))
-                .width(14)
-                .height(14)
+                .width(IconTokens.standard)
+                .height(IconTokens.standard)
                 .fillColor(Color.White)
             }
-            .width(28)
-            .height(28)
+            .width(40)
+            .height(40)
             .justifyContent(FlexAlign.Center)
             .backgroundColor(ColorTokens.mediaScrim)
             .borderRadius(RadiusTokens.pill)

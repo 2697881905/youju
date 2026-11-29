@@ -28,10 +28,10 @@ import { structuredDocumentFromTemplate, structuredTemplatesForGenre,
 import { aiStructureDraft, AiDraftResult, resolveDisplayImageUrl } from '../services/api';
 import { FeedZone } from '../utils/feedZones';
 import { safeShowToast } from '../utils/toast';
-import { BackButton } from '../design/components/BackButton';
-import { GlassTitleRow, HDS_MINI_BAR_ROW_VP } from '../design/components/HdsGlassBackSurface';
+
 import { DetailPostHeader } from './DetailPostHeader';
 import { DetailPostContent } from './DetailPostContent';
+import { GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
 import { VideoPlayer } from './VideoPlayer';
 import { DesignButton } from '../design/components/DesignButton';
 import { SoftChip } from '../design/components/SoftChip';
@@ -99,7 +99,14 @@ export struct StructuredReviewSheet {
   // 每次打开弹层自增：bindContentCover 可能复用组件实例（不重新 aboutToAppear），
   // 靠 key 变化强制重新初始化，保证「改完正文再点发布」拿到的是最新拆块结果。
   @Prop @Watch('onResetKeyChanged') resetKey: number = 0;
+  // 内容滚动源由宿主页面传入（bindToScrollable 驱动顶栏渐变模糊）；普通成员传参（@Prop 不支持 Scroller 类实例）
+  scroller: Scroller = new Scroller();
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
+  // 存草稿出口（干货审稿页传入；未传则按钮区不出现存草稿钮）；带当前整理结果与体裁
+  onSaveDraft?: (document: StructuredDocument, genre: string) => void = undefined;
+  // 纯预览模式（随记预览页）：零 AI / 零引导 / 零审稿交互，phase 恒 READY，直接渲染详情页同款内容；
+  // false 时行为与干货审稿页完全一致（零回归）。普通成员，构造时传。
+  previewOnly: boolean = false;
 
   // 预览数据由发布页草稿传入（C-302）：ready 态渲染 = 详情页内容列，作者发布前所见即所得
   @Prop draftTitle: string = '';
@@ -123,7 +130,7 @@ export struct StructuredReviewSheet {
   @State private expandedBlockId: string = '';
   @State private aiBusy: boolean = false;
   @State private inferredGenre: string = '';
-  @State private inferredTemplate: string = '';
+
   @State private skeletonShown: boolean = false;
   // C-402 整理弹窗显隐：EMPTY 进入路径自动弹出（首次），可关闭；关闭后经预览尾部轻提示条重开
   @State private guideSheetShown: boolean = false;
@@ -167,6 +174,12 @@ export struct StructuredReviewSheet {
     this.guideSheetShown = false;
     this.appliedTemplateKey = '';
     this.addBlockExpanded = false;
+    if (this.previewOnly) {
+      // 纯预览：不读 AI、不弹 guideSheet，恒 READY。空 blocks 时正文走 DetailPostContent 纯文本兜底
+      this.emptyReason = '';
+      this.phase = PHASE_READY;
+      return;
+    }
     if (this.zone === 'life') {
       // 随记是轻量图文，不做结构化：不发起 AI 请求，直接给骨架与「按原文发布」出口
       this.emptyReason = '';
@@ -192,7 +205,8 @@ export struct StructuredReviewSheet {
 
   // —— AI 拆块（进层自动一次；ready 态「重新拆块」复用） ——
   private requestAiDraft(): void {
-    if (this.aiBusy) {
+    // 纯预览模式零 AI 请求（防御性守卫，覆盖任何可能的调用路径）
+    if (this.previewOnly || this.aiBusy) {
       return;
     }
     this.aiBusy = true;
@@ -200,9 +214,16 @@ export struct StructuredReviewSheet {
       .then((result: AiDraftResult): void => {
         this.document = result.document;
         this.inferredGenre = result.genre;
-        this.inferredTemplate = result.template;
+
         this.phase = PHASE_READY;
         this.expandedBlockId = '';
+        // C-602 丢弃可见化：旧后端响应无 droppedBlocks 字段，缺省视为 0，零行为变化
+        const dropped: number = result.droppedBlocks ?? 0;
+        if (dropped > 0) {
+          safeShowToast(this.getUIContext(), {
+            message: 'AI 有 ' + String(dropped) + ' 块内容因格式不符未采用，可手动补充',
+          });
+        }
       })
       .catch((e: Object): void => {
         const err: Error = e as Error;
@@ -326,69 +347,6 @@ this.emptyReason = err.message.length > 0 ? err.message : 'AI 拆块失败';
     this.document = moveStructuredBlock(this.document, blockId, offset);
   }
 
-  // 顶栏（C-501）：官方栏布局复刻的 Stack 叠加——第一层全宽全高 Row 放 BackButton（贴左
-  // 垂直居中），第二层 GlassTitleRow 居中标题行（副标题进 subRow、「返回编辑」进 actions，
-  // 内置 64vp 让位避让返回键/右侧动作）。容器高 = MINI 栏体口径 56vp。模态内无官方栏，
-  // 返回键保留 BackButton（图标与官方 backIcon 同源，豁免玻璃底）。
-  @Builder
-  private topBar(): void {
-    Stack({ alignContent: Alignment.Center }) {
-      Row() {
-        BackButton({ action: (): void => { this.onClose(); } })
-      }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.Start)
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: SpaceTokens.sm })
-
-      GlassTitleRow({
-        title: '预览',
-        headlineSerif: true,
-        hasSubRow: true,
-        subRow: (): void => { this.previewSubtitleRow(); },
-        hasActions: true,
-        actions: (): void => { this.closeAction(); },
-      })
-    }
-    .width('100%')
-    .height(HDS_MINI_BAR_ROW_VP)
-  }
-
-  // 副标题行：原 topBar 副标题 Text 逐字迁入 subRow 槽（三态文案仍由 subtitleText() 决定）
-  @Builder
-  private previewSubtitleRow(): void {
-    Text(this.subtitleText())
-      .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-      .fontColor(ColorTokens.secondary)
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-  }
-
-  // 右侧动作：原「返回编辑」Text 逐字迁入 actions 槽（onClick 链路 = onClose 不变）
-  @Builder
-  private closeAction(): void {
-    Text('返回编辑')
-      .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-      .fontColor(ColorTokens.brand)
-      .padding({ right: SpaceTokens.md })
-      .onClick((): void => { this.onClose(); })
-  }
-
-  private subtitleText(): string {
-    if (this.phase === PHASE_LOADING) {
-      return 'AI 正在把正文拆成信息块…';
-    }
-    if (this.phase === PHASE_EMPTY) {
-      if (this.emptyReason.length > 0) {
-        return '可重试、选骨架，或按原文发布';
-      }
-      return 'AI 暂不可用，选骨架或手动加块，也可按原文发布';
-    }
-    const template: string = templateTitle(this.inferredTemplate);
-    const base: string = '这是帖子发出后的样子';
-    return template.length > 0 ? 'AI 参考了「' + template + '」骨架 · ' + base : base;
-  }
 
   @Builder
   private loadingBody(): void {
@@ -738,7 +696,7 @@ this.emptyReason = err.message.length > 0 ? err.message : 'AI 拆块失败';
     return new Date().toISOString();
   }
 
-  // V2 结构化帖走 structuredDocument，pairs 传空数组（与 PublishPreviewPage.structuredPreview 一致）
+  // V2 结构化帖走 structuredDocument，pairs 传空数组（与详情页同口径）
   private previewPairs(): StructuredFieldPair[] {
     return [];
   }
@@ -839,6 +797,8 @@ this.emptyReason = err.message.length > 0 ? err.message : 'AI 拆块失败';
           genre: this.currentGenre(),
           content: this.contentText,
           coverOnlyTextPoster: false,
+          // 预览场景豁免：随记预览无信息块也支持正文收起展开（与干货审稿页一致）
+          previewCollapse: true,
           planA: '', planB: '',
           votePostId: 0,
           mentions: this.draftMentions,
@@ -882,7 +842,7 @@ this.emptyReason = err.message.length > 0 ? err.message : 'AI 拆块失败';
 
   // C-403 提示条判定：EMPTY 且仍无信息块（applyTemplate/手动加块后有块即消失，不依赖 phase 翻转）
   private showEmptyGuideHint(): boolean {
-    return this.phase === PHASE_EMPTY && this.document.blocks.length === 0;
+    return !this.previewOnly && this.phase === PHASE_EMPTY && this.document.blocks.length === 0;
   }
 
   // 「按原文发布」文案按内容区区分口径：干货区直称目标（屏4 主按钮文案），随记区不是干货回退通用文案
@@ -962,15 +922,113 @@ this.emptyReason = err.message.length > 0 ? err.message : 'AI 拆块失败';
     }
   }
 
+  // 纯内容组件（2026-11-25 回退）：顶栏与 MINI 栏体让位由宿主页面（PublishReviewPage）的
+  // HdsNavigation 负责，这里只保留内容与两个半模态；状态栏让位保留在本组件（padding top）。
+  // 双 bindSheet 仍分节点挂载（同组件双 bindSheet 互斥）：整理弹窗挂内容节点、换骨架挂最外层。
   build() {
     Column() {
-      // 顶栏容器：左右 padding 移除（C-502），边距由 topBar 自管理；容器仅保留宽度语义
-      Column() {
-        this.topBar()
+      // 内容与底部操作栏叠层：Scroll 全高（内容可穿到底部玻璃栏后方），底栏叠在 Bottom
+      Stack({ alignContent: Alignment.Bottom }) {
+        Scroll(this.scroller) {
+          Column({ space: SpaceTokens.md }) {
+            // 顶栏让位条必须在滚动内容内：初始内容自栏下起始，滚动时从栏体后方穿过（穿底+渐变模糊）。
+            GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
+            // C-401 预览常驻：READY 与 EMPTY 同走 readyBody——EMPTY 无块时正文走 DetailPostContent
+            // 的纯文本兜底（hasStructuredFlow 对空 blocks 返回 false，已验证），海报卡经
+            // mediaPreview 的 draftPosterStyle 分支自动生效；仅 LOADING 保持 loadingBody
+            if (this.phase === PHASE_LOADING) {
+              this.loadingBody()
+            } else {
+              this.readyBody()
+            }
+            // C-403 轻提示条：EMPTY 且仍无信息块时展示，点击重开整理弹窗；有信息块后即消失
+            if (this.showEmptyGuideHint()) {
+              this.emptyGuideHintBar()
+            }
+            // 底部栏让位：内容滚到玻璃底栏后方（穿底不截断），末尾留出栏高（双按钮上限 + 底部安全区）
+            Row().height(160 + bottomNavInset()).width('100%')
+          }
+          .width('100%')
+          .padding({ left: SpaceTokens.lg, right: SpaceTokens.lg, top: SpaceTokens.md })
+          .alignItems(HorizontalAlign.Start)
+        }
+        // 全高叠层：内容可滚到底部玻璃栏后方（穿底）；底部栏高让位由内容尾部 Row 承担
+        .width('100%')
+        .height('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+
+        // 组件底部审稿按钮区：纯预览模式下不渲染（随记预览页自己的透明叠层底栏承接存草稿/确认发布）
+        if (!this.previewOnly) {
+          Column({ space: SpaceTokens.sm }) {
+            if (this.rawPublishFirst()) {
+              // 空态：按原文发布保持主出口；存草稿并排；确认发布禁用放整宽作信息条
+              Row({ space: SpaceTokens.sm }) {
+                if (this.onSaveDraft !== undefined) {
+                  DesignButton({
+                    label: '存草稿',
+                    variant: 'outlined',
+                    fillWidth: true,
+                    action: (): void => { this.onSaveDraft?.(this.document, this.confirmGenre()); },
+                  })
+                  .layoutWeight(1)
+                }
+                DesignButton({
+                  label: this.rawPublishLabel(),
+                  fillWidth: true,
+                  action: (): void => { this.onPublishRaw(); },
+                })
+                .layoutWeight(1)
+              }
+              .width('100%')
+              DesignButton({
+                label: '确认发布（先加一个信息块）',
+                fillWidth: true,
+                disabled: true,
+                action: (): void => { this.onConfirm(this.document, this.confirmGenre()); },
+              })
+            } else {
+              // 常态：存草稿（次）+ 确认发布（主）横排，与随记预览页底栏同构
+              Row({ space: SpaceTokens.sm }) {
+                if (this.onSaveDraft !== undefined) {
+                  DesignButton({
+                    label: '存草稿',
+                    variant: 'outlined',
+                    fillWidth: true,
+                    action: (): void => { this.onSaveDraft?.(this.document, this.confirmGenre()); },
+                  })
+                  .layoutWeight(1)
+                }
+                DesignButton({
+                  label: this.document.blocks.length === 0 ? '确认发布（先加一个信息块）' : '确认发布',
+                  fillWidth: true,
+                  disabled: this.document.blocks.length === 0,
+                  action: (): void => { this.onConfirm(this.document, this.confirmGenre()); },
+                })
+                .layoutWeight(1)
+              }
+              .width('100%')
+              if (this.phase === PHASE_EMPTY) {
+                DesignButton({
+                  label: this.rawPublishLabel(),
+                  variant: 'ghost',
+                  fillWidth: true,
+                  action: (): void => { this.onPublishRaw(); },
+                })
+              }
+            }
+          }
+          .width('100%')
+          .padding({ left: SpaceTokens.lg, right: SpaceTokens.lg, top: SpaceTokens.sm, bottom: SpaceTokens.md + bottomNavInset() })
+        }
+
       }
       .width('100%')
-      // 整理弹窗（C-402）：与换骨架 bindSheet 同参口径；宿主分节点挂载——同组件只能绑一个
-      // bindSheet（换骨架已占根 Column，两页并行实证过「同组件双模态」规格坑）
+      .height('100%')
+      .backgroundColor(ColorTokens.canvas)
+      // 整理弹窗（C-402）：分节点挂载——最外层节点已占换骨架 bindSheet，
+      // 「同组件双 bindSheet」互斥（两页并行实证过），故挂内容节点。
       .bindSheet(this.guideSheetShown, this.guideSheet(), {
         height: '48%',
         dragBar: true,
@@ -978,71 +1036,12 @@ this.emptyReason = err.message.length > 0 ? err.message : 'AI 拆块失败';
         maskColor: '#33000000',
         onDisappear: (): void => { this.guideSheetShown = false; },
       })
-
-      Scroll() {
-        Column({ space: SpaceTokens.md }) {
-          // C-401 预览常驻：READY 与 EMPTY 同走 readyBody——EMPTY 无块时正文走 DetailPostContent
-          // 的纯文本兜底（hasStructuredFlow 对空 blocks 返回 false，已验证），海报卡经
-          // mediaPreview 的 draftPosterStyle 分支自动生效；仅 LOADING 保持 loadingBody
-          if (this.phase === PHASE_LOADING) {
-            this.loadingBody()
-          } else {
-            this.readyBody()
-          }
-          // C-403 轻提示条：EMPTY 且仍无信息块时展示，点击重开整理弹窗；有信息块后即消失
-          if (this.showEmptyGuideHint()) {
-            this.emptyGuideHintBar()
-          }
-          Row().height(LayoutTokens.minTouchTarget).width('100%')
-        }
-        .width('100%')
-        .padding({ left: SpaceTokens.lg, right: SpaceTokens.lg, top: SpaceTokens.md })
-        .alignItems(HorizontalAlign.Start)
-      }
-      .layoutWeight(1)
-      .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
-      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-
-      Column({ space: SpaceTokens.sm }) {
-        if (this.rawPublishFirst()) {
-          DesignButton({
-            label: this.rawPublishLabel(),
-            fillWidth: true,
-            action: (): void => { this.onPublishRaw(); },
-          })
-          DesignButton({
-            label: '确认发布（先加一个信息块）',
-            fillWidth: true,
-            disabled: true,
-            action: (): void => { this.onConfirm(this.document, this.confirmGenre()); },
-          })
-        } else {
-          DesignButton({
-            label: this.document.blocks.length === 0 ? '确认发布（先加一个信息块）' : '确认发布',
-            fillWidth: true,
-            disabled: this.document.blocks.length === 0,
-            action: (): void => { this.onConfirm(this.document, this.confirmGenre()); },
-          })
-          if (this.phase === PHASE_EMPTY) {
-            DesignButton({
-              label: this.rawPublishLabel(),
-              variant: 'ghost',
-              fillWidth: true,
-              action: (): void => { this.onPublishRaw(); },
-            })
-          }
-        }
-      }
-      .width('100%')
-      .padding({ left: SpaceTokens.lg, right: SpaceTokens.lg, bottom: SpaceTokens.md + bottomNavInset() })
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.statusBarHeight })
+
     .backgroundColor(ColorTokens.canvas)
-    // 换骨架：半模态底部弹层
+    // 换骨架：半模态底部弹层（另一宿主节点，与整理弹窗分挂）
     .bindSheet(this.skeletonShown, this.skeletonSheet(), {
       height: '48%',
       dragBar: true,

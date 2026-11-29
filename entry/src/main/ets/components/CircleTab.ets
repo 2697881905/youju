@@ -19,6 +19,7 @@ import {
   setTagWeight,
   TagActivityItem,
   TagWeightItem,
+  unfollowTag,
 } from '../services/api';
 import { getToken, getUserId, getCurrentUser, persistSessionSnapshot } from '../utils/auth';
 import { likeStore } from '../utils/likeStore';
@@ -490,7 +491,8 @@ export struct CircleTab {
           return;
         }
         seen.add(post.id);
-        seeds.push({ postId: post.id, name: circle.name, gold: false });
+        // title/ups 供星子预览卡：title 为空的星子走既有兜底直达（不弹卡）
+        seeds.push({ postId: post.id, name: circle.name, title: post.title, ups: post.upCount, gold: false });
         if (post.upCount > hotScore) {
           hotScore = post.upCount;
           hotId = post.id;
@@ -1258,6 +1260,15 @@ export struct CircleTab {
       this.resumePausedOrbits();
       return;
     }
+    // 拖到最外环之外（> 外环 + 半环距）= 离开意图：弹二次确认，不落库任何档位；
+    // 星图保持暂停自转，由弹窗关闭/离开完成时恢复。
+    const radii: number[] = this.orbitRadii();
+    const outer: number = radii[radii.length - 1];
+    const halfGap: number = (radii[radii.length - 1] - radii[radii.length - 2]) / 2;
+    if (distance > outer + halfGap) {
+      this.confirmLeaveCircle(circle);
+      return;
+    }
     const target: number = this.weightForDistance(distance);
     const previous: number = circle.weight;
     if (target === previous) {
@@ -1277,6 +1288,56 @@ export struct CircleTab {
       safeShowToast(this.getUIContext(), { message: '调节失败：' + (e as Error).message });
       this.resumePausedOrbits();
     });
+  }
+
+  // 环外拖拽落点 → 二次确认离开圈子：只负责弹窗、不改数据。取消/点外/返回键都恢复自转，
+  // 避免星图永久暂停；确认才走 leaveCircle。
+  private confirmLeaveCircle(circle: CircleTag): void {
+    this.getUIContext().showAlertDialog({
+      title: '离开「' + circle.name + '」圈子？',
+      message: '离开后每日推荐将不再包含该圈子，可随时重新加入。',
+      primaryButton: { value: '取消', action: (): void => { this.resumePausedOrbits(); } },
+      secondaryButton: {
+        value: '离开圈子',
+        fontColor: $r('app.color.semantic_red'),
+        action: async (): Promise<void> => { await this.leaveCircle(circle); },
+      },
+      cancel: (): void => { this.resumePausedOrbits(); },
+    });
+  }
+
+  // 离开圈子：乐观移除（circles 过滤 + joinedNames 重算 + selectedName 兜底，口径同
+  // deleteLandingCircle）→ unfollowTag；失败按移除前索引回插并重算，finally 恢复自转。
+  private async leaveCircle(circle: CircleTag): Promise<void> {
+    const index: number = this.circles.indexOf(circle);
+    this.circles = this.circles.filter((item: CircleTag) => item.name !== circle.name);
+    this.joinedNames = this.circles
+      .filter((item: CircleTag) => item.joined)
+      .map((item: CircleTag) => item.name);
+    if (this.selectedName === circle.name) {
+      const remaining: CircleTag[] = this.visibleStarCircles();
+      this.selectedName = remaining.length > 0 ? remaining[0].name : '';
+    }
+    this.circles = this.circles.slice();
+    try {
+      await unfollowTag(circle.name);
+      safeShowToast(this.getUIContext(), { message: '已离开「' + circle.name + '」圈子' });
+    } catch (e) {
+      this.circles.splice(index < 0 ? this.circles.length : index, 0, circle);
+      this.circles = this.circles.slice();
+      this.joinedNames = this.circles
+        .filter((item: CircleTag) => item.joined)
+        .map((item: CircleTag) => item.name);
+      safeShowToast(this.getUIContext(), { message: '离开失败：' + (e as Error).message });
+    } finally {
+      this.resumePausedOrbits();
+    }
+  }
+
+  // 拖到中心头像：先恢复拖拽期间暂停的自转，再复用点星球（selectPlanet + 浮出降落层）。
+  private onCenterDrop(name: string): void {
+    this.resumePausedOrbits();
+    this.onPlanetPressed(name);
   }
 
   // 拖动未加入行星：不改变引力，弹加入引导（转化钩子）。
@@ -1320,6 +1381,27 @@ export struct CircleTab {
     this.selectPlanet(circle);
     this.landingName = name;
     setTimeout((): void => { this.landingVisible = true; }, MotionTokens.emphasis) as number;
+  }
+
+  // 预览卡「阅读全文」/卡片本体：清角标 + markTagRead + 进帖详情。
+  // 星子移除与 openedPostIds 已由 Canvas.openSelectedSeed 处理，这里只补读取侧状态。
+  private onSeedOpenFromStar(postId: number): void {
+    const seed: OrbitSeedPost | undefined = this.seedPosts.find(
+      (post: OrbitSeedPost): boolean => post.postId === postId);
+    const name: string = seed?.name ?? '';
+    if (name.length === 0) {
+      // 队列里找不到（极端时序）：至少保证进帖不丢
+      this.openPostViaNav(postId);
+      return;
+    }
+    const circle: CircleTag | undefined = this.circles.find((item: CircleTag) => item.name === name);
+    this.dismissStarGuide();
+    if (circle !== undefined && circle.unread > 0) {
+      circle.unread = 0;
+      this.circles = this.circles.slice();
+    }
+    markTagRead(name).catch((): void => {});
+    this.openPostViaNav(postId);
   }
 
   private async fetchLatestPostId(name: string): Promise<number> {
@@ -1488,7 +1570,9 @@ export struct CircleTab {
       onGravityStart: (name: string): void => { this.onGravityStart(name); },
       onGravityEnd: (name: string, distance: number): void => { this.onGravityEnd(name, distance); },
       onGravityBlocked: (name: string): void => { this.onGravityBlocked(name); },
+      onCenterDrop: (name: string): void => { this.onCenterDrop(name); },
       onSeedTap: (name: string, postId: number): void => { this.onSeedTap(name, postId); },
+      onSeedOpen: (postId: number): void => { this.onSeedOpenFromStar(postId); },
       onPanStart: (ring: number): void => { this.onRingPanStart(ring); },
       onPanUpdate: (event: GestureEvent): void => { this.onRingPanUpdate(event); },
       onPanEnd: (): void => { this.onRingPanEnd(); },

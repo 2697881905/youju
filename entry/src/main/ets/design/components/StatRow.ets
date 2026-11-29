@@ -67,10 +67,9 @@ export struct StatRow {
 
       if (this.showComment) {
         Row({ space: SpaceTokens.inlineTight }) {
-          Image(resolveActionIcon('comment'))
-            .width(IconTokens.compact)
-            .height(IconTokens.compact)
-            .fillColor(ColorTokens.icon)
+          SymbolGlyph(resolveActionIcon('comment'))
+            .fontSize(IconTokens.compact)
+            .fontColor([ColorTokens.icon])
           Text(formatCount(this.commentCount))
             .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
             .fontWeight(TypeTokens.caption.weight)

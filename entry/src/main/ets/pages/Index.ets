@@ -10,11 +10,11 @@ import { getUnreadCount, getDmUnreadCount, getMe, recordPrivacyConsent, followTa
 import { Tag } from '../models/types';
 import { safeShowToast } from '../utils/toast';
 import { AppModalController } from '../utils/modal';
+import { SpringPanel } from '../design/motion/SpringPanel';
+import { DesignButton } from '../design/components/DesignButton';
 import { PublishMode, PublishModePanel } from '../components/PublishModePanel';
 import { SearchPanelDestination } from './SearchPanelDestination';
 import { CircleDiscoverDestination } from './CircleDiscoverDestination';
-import { SpringPanel } from '../design/motion/SpringPanel';
-import { DesignButton } from '../design/components/DesignButton';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { DOCK_WIDTH_SMALL, DOCK_BOTTOM_MARGIN_BASE, DOCK_SIDE_MARGIN_MIN, DOCK_GRADIENT_MASK_HEIGHT, DOCK_MATERIAL_TYPE, DOCK_MATERIAL_LEVEL, DOCK_BAR_HEIGHT_VP } from '../utils/cardTokens';
 import { reportBottomAvoid, BOTTOM_NAV_INSET_KEY } from '../utils/navMode';
@@ -24,14 +24,15 @@ import { HdsMiniBarButton } from '../components/HdsMiniBarButton';
 import { TypeTokens } from '../design/tokens/type';
 import { IconTokens } from '../design/tokens/icon';
 import { Pressable } from '../design/motion/Pressable';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { resolveSettingsIcon } from '../utils/settingsIcons';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 import { EXTERNAL_SHARE_ENABLED } from '../utils/share';
 import { ProfileHeader } from '../components/ProfileHeader';
 import { ImmersiveSegmentBar } from '../design/components/ImmersiveSegmentBar';
 import { User } from '../models/types';
 import { common } from '@kit.AbilityKit';
-import { ComponentContent, window, display, LengthMetrics } from '@kit.ArkUI';
+import { ComponentContent, SymbolGlyphModifier, window, display, LengthMetrics } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { publishFlowStore } from '../utils/publishFlowStore';
 import { FeedZone } from '../utils/feedZones';
@@ -175,6 +176,9 @@ interface IndexTabItem {
   key: string;
   title: string;
   icon: Resource;
+  // 选中态填充形态（官方库 fill 变体）：切页时 icon→iconActive 的 ReplaceSymbolEffect
+  // 交叉替换 = 「轮廓→实心」形态动画（信封拆信同款）。publish 无 fill 变体豁免。
+  iconActive?: Resource;
   color?: ResourceColor;
 }
 
@@ -383,7 +387,11 @@ function privacyConsentDialogBuilder(p: PrivacyConsentParams) {
 @Entry
 @Component
 struct Index {
-  @State currentIndex: number = 0;
+  @State @Watch('onDockTabChanged') currentIndex: number = 0;
+  // Dock 图标点击动画窗口（2026-11-26）：切页时对新页签图标播官方 Scale 动画，isActive
+  // 播完复位（同信封 Replace 模式）；timer 句柄入成员、aboutToDisappear 统一清理。
+  @State dockPulseIdx: number = -1;
+  private dockPulseTimer: number = -1;
   // 点按切页内容淡入（fix-tab-tap-animation-v2）：HdsTabsAttribute 不继承 TabsAttribute、
   // 无 animationMode，官方页签点按内部直跳不可控（animationDuration 只覆盖滑动/changeIndex 路径）。
   // 点按（onTabBarClick 收口）对新页内容做 300ms 淡入（与玻璃珠行进同批），观感从「跳变」
@@ -397,8 +405,7 @@ struct Index {
   private privacyConsentReported: boolean = false;
   // 隐私同意标记（PersistentStorage 字符串 '0'/'1'，见 utils/auth.ets）。
   // 未同意前不构建主 Tab 内容——TabContent 的子组件会立即挂载，而 HomeTab/CircleTab/
-  // MessagePage/ProfilePage 的 aboutToAppear 里就会发网络请求（continueLaunchFlow 的
-  // 同意闸门只挡住 startInit()，挡不住这条路径，属「告知—同意前处理」红线）。
+  // MessagePage/ProfilePage 的 aboutToAppear 里就会发网络请求（明示同意前不处理）。
   @StorageLink('privacyAgreed') privacyAgreed: string = '0';
   @StorageLink('unreadMessageCount') unreadCount: number = 0;
   @StorageLink('unreadDmCount') dmUnread: number = 0;
@@ -410,7 +417,11 @@ struct Index {
   // AppStorage 对同值写入不派发变更，必须有序号才会触发回调。
   @StorageLink('pushRouteSeq') @Watch('onPushRouteChanged') pushRouteSeq: number = 0;
   // 剪贴板分享链接检查信号（EntryAbility.onForeground 递增）：暖前台回切时重新检测。
-  // 冷启动的检测点在 continueLaunchFlow / agreePrivacy（挂载后一次性触发）。
+  // 冷启动的检测点在 continueLaunchFlow（挂载后一次性触发）。
+  // 明示同意弹窗走 AppModalController 统一通道；autoCancel=false（只能走两条明路，
+  // 否则点外关闭后 privacyAgreed 仍 '0' 且不再重弹，绕过告知—同意闸门），builder 在
+  // showPrivacyDialog() 内构建。
+  private privacyConsentModal: AppModalController = new AppModalController();
   @StorageLink('clipboardCheckSeq') @Watch('onClipboardCheckSeq') clipboardCheckSeq: number = 0;
   // 剪贴板命中的帖子（确认面板数据）。id > 0 = 面板展示中，期间忽略重复检查信号。
   @State clipboardPostId: number = 0;
@@ -498,6 +509,38 @@ struct Index {
   @State profileFolderCount: number = 0;
   @State profilePresented: boolean = false;
   @State profileShareSeq: number = 0;
+  // 「我的」页四钮形态动画（design §5 持久两态）：
+  // morph 是持久状态（点击后保持第二形态，跳页/面板打开期间不复位），animActive 只在
+  // 「切形态的那一瞬」开 420ms 播放窗口。跳转类（设置/合集/管理收藏夹）的复位信号是
+  // onPageShow 自增的 navReturnSignal —— 回到本页才反向过渡；分享钮由面板关闭回调复位。
+  // 点击锁覆盖到复位结束，防连点重复 pushUrl 与动画叠加；定时器句柄成对存，销毁时清理。
+  @State profileSettingsAnimActive: boolean = false;
+  @State profileSettingsMorph: boolean = false;
+  private profileSettingsTapLocked: boolean = false;
+  private profileSettingsNavTimer: number = 0;
+  private profileSettingsReturnTimer: number = 0;
+  private profileSettingsReturnEndTimer: number = 0;
+  @State profileShareAnimActive: boolean = false;
+  @State profileShareMorph: boolean = false;
+  private profileShareTapLocked: boolean = false;
+  private profileShareNavTimer: number = 0;
+  private profileShareReturnTimer: number = 0;
+  private profileShareReturnEndTimer: number = 0;
+  // 分段行右侧入口图标（合集 book → book_open_fill / 管理收藏夹 edit → square_and_pencil_fill）
+  @State profileBookAnimActive: boolean = false;
+  @State profileBookMorph: boolean = false;
+  private profileBookTapLocked: boolean = false;
+  private profileBookNavTimer: number = 0;
+  private profileBookReturnTimer: number = 0;
+  private profileBookReturnEndTimer: number = 0;
+  @State profileEditAnimActive: boolean = false;
+  @State profileEditMorph: boolean = false;
+  private profileEditTapLocked: boolean = false;
+  private profileEditNavTimer: number = 0;
+  private profileEditReturnTimer: number = 0;
+  private profileEditReturnEndTimer: number = 0;
+  // 从二级页（设置/合集/收藏夹管理…）返回时由本页 onPageShow 自增 → 四钮反向复位
+  @StorageLink('navReturnSignal') @Watch('onNavReturnSignal') navReturnSignal: number = 0;
   // 顶栏模糊出图开关：**绝对滚动偏移** >0 即开（onListScroll 喂入 ProfilePage 的 onDidScroll
   // 增量累加，非 currentOffset——后者被 contentStartOffset 延迟会晚翻）。累加值松手回弹只
   // 递减不归零（无「松手模糊消失」），真顶由 onReachStart 归零。2026-10-24 原修复 + 2026-11 修正。
@@ -538,18 +581,14 @@ struct Index {
     // 点击面板外/返回键关闭同样视为「忽略」：本会话内不再对该链接打扰
     cancel: (): void => { this.dismissClipboardPost(); },
   });
-  // 明示同意弹窗走 AppModalController 统一通道；autoCancel=false（只能走两条明路，
-  // 否则点外关闭后 privacyAgreed 仍 '0' 且不再重弹，绕过告知—同意闸门），builder 在
-  // showPrivacyDialog() 内构建。
-  private privacyConsentModal: AppModalController = new AppModalController();
 
   private bottomTabItems(): IndexTabItem[] {
     return [
-      { key: 'home', title: '首页', icon: $r('app.media.nav_home'), color: $r('app.color.ds_brand') },
-      { key: 'circle', title: '圈子', icon: $r('app.media.nav_circle'), color: $r('app.color.ds_brand') },
-      { key: 'publish', title: '发布', icon: $r('app.media.nav_publish'), color: $r('app.color.ds_brand') },
-      { key: 'message', title: '消息', icon: $r('app.media.nav_message'), color: $r('app.color.ds_brand') },
-      { key: 'profile', title: '我的', icon: $r('app.media.nav_profile'), color: $r('app.color.ds_brand') },
+      { key: 'home', title: '首页', icon: $r('sys.symbol.house'), iconActive: $r('sys.symbol.house_fill'), color: $r('app.color.ds_brand') },
+      { key: 'circle', title: '圈子', icon: $r('sys.symbol.person_2'), iconActive: $r('sys.symbol.person_2_fill'), color: $r('app.color.ds_brand') },
+      { key: 'publish', title: '发布', icon: $r('sys.symbol.plus'), color: $r('app.color.ds_brand') },
+      { key: 'message', title: '消息', icon: $r('sys.symbol.message'), iconActive: $r('sys.symbol.message_fill'), color: $r('app.color.ds_brand') },
+      { key: 'profile', title: '我的', icon: $r('sys.symbol.person'), iconActive: $r('sys.symbol.person_fill'), color: $r('app.color.ds_brand') },
     ];
   }
 
@@ -610,6 +649,17 @@ struct Index {
   }
 
   onPageShow(): void {
+    // 从二级页返回：自增返回信号，消息页在前台复位信封图标（播放「合上」替换动画）。
+    // 页面可见时的状态变化才会驱动官方栏重建并出动画——后台复位会直接跳变（真机反馈生硬）。
+    const curReturnSignal: number = (AppStorage.get<number>('systemNoticeReturnSignal') ?? 0) as number;
+    AppStorage.setOrCreate('systemNoticeReturnSignal', curReturnSignal + 1);
+    // 从二级页返回：自增通用返回信号，本页跳转类图标（设置/合集/管理收藏夹）在前台反向复位
+    bumpNavReturnSignal();
+    // 本页自己的跳转类圆钮：显式直接驱动复位（同组件自我 bump → 自我 @Watch 存在不触发风险，
+    // 不能只依赖上面的信号；reset 内部幂等，未处于第二形态直接跳过）。
+    this.resetProfileSettingsIcon();
+    this.resetProfileBookIcon();
+    this.resetProfileEditIcon();
     // 从隐私政策/用户协议页返回时，若用户尚未同意，重新弹出同意弹窗（审核可用性修复）
     if (this.privacyDialogShown && !isPrivacyAgreed()) {
       this.showPrivacyDialog(this.privacyDialogIsUpdate);
@@ -640,9 +690,173 @@ struct Index {
     });
   }
 
+  // 切页时对新页签图标触发 Scale 脉冲；420ms 后复位（isActive 窗口模式，信封同款）
+  onDockTabChanged(): void {
+    this.dockPulseIdx = this.currentIndex;
+    if (this.dockPulseTimer !== -1) {
+      clearTimeout(this.dockPulseTimer);
+    }
+    this.dockPulseTimer = setTimeout((): void => {
+      this.dockPulseTimer = -1;
+      this.dockPulseIdx = -1;
+    }, 420);
+  }
+
   aboutToDisappear(): void {
+    if (this.dockPulseTimer !== -1) {
+      clearTimeout(this.dockPulseTimer);
+      this.dockPulseTimer = -1;
+    }
     this.unsubscribeTabSwitch();
     this.unsubscribeTabSwitch = () => {};
+    // 形态动画定时器：销毁后回调不再写已销毁实例的状态
+    if (this.profileSettingsNavTimer !== 0) {
+      clearTimeout(this.profileSettingsNavTimer);
+      this.profileSettingsNavTimer = 0;
+    }
+    if (this.profileSettingsReturnTimer !== 0) {
+      clearTimeout(this.profileSettingsReturnTimer);
+      this.profileSettingsReturnTimer = 0;
+    }
+    if (this.profileSettingsReturnEndTimer !== 0) {
+      clearTimeout(this.profileSettingsReturnEndTimer);
+      this.profileSettingsReturnEndTimer = 0;
+    }
+    if (this.profileShareNavTimer !== 0) {
+      clearTimeout(this.profileShareNavTimer);
+      this.profileShareNavTimer = 0;
+    }
+    if (this.profileShareReturnTimer !== 0) {
+      clearTimeout(this.profileShareReturnTimer);
+      this.profileShareReturnTimer = 0;
+    }
+    if (this.profileShareReturnEndTimer !== 0) {
+      clearTimeout(this.profileShareReturnEndTimer);
+      this.profileShareReturnEndTimer = 0;
+    }
+    if (this.profileBookNavTimer !== 0) {
+      clearTimeout(this.profileBookNavTimer);
+      this.profileBookNavTimer = 0;
+    }
+    if (this.profileBookReturnTimer !== 0) {
+      clearTimeout(this.profileBookReturnTimer);
+      this.profileBookReturnTimer = 0;
+    }
+    if (this.profileBookReturnEndTimer !== 0) {
+      clearTimeout(this.profileBookReturnEndTimer);
+      this.profileBookReturnEndTimer = 0;
+    }
+    if (this.profileEditNavTimer !== 0) {
+      clearTimeout(this.profileEditNavTimer);
+      this.profileEditNavTimer = 0;
+    }
+    if (this.profileEditReturnTimer !== 0) {
+      clearTimeout(this.profileEditReturnTimer);
+      this.profileEditReturnTimer = 0;
+    }
+    if (this.profileEditReturnEndTimer !== 0) {
+      clearTimeout(this.profileEditReturnEndTimer);
+      this.profileEditReturnEndTimer = 0;
+    }
+  }
+
+  // 回到「我的」页（Index.onPageShow 自增）→ 跳转类图标反向复位。
+  // 等 320ms 让路由转场结束再切形态：页面可见时的替换才有过渡，后台切会直接跳变。
+  // 反向段：morph 切回基础形态、animActive 保持 true（窗口内换资源 → Replace 播放反向），
+  // 420ms 后关窗口并解锁。三钮各自独立，未处于第二形态的直接跳过（不产生空动画）。
+  onNavReturnSignal(): void {
+    this.resetProfileSettingsIcon();
+    this.resetProfileBookIcon();
+    this.resetProfileEditIcon();
+  }
+
+  private resetProfileSettingsIcon(): void {
+    if (!this.profileSettingsMorph || this.profileSettingsReturnTimer !== 0) {
+      return;
+    }
+    this.profileSettingsReturnTimer = setTimeout((): void => {
+      this.profileSettingsReturnTimer = 0;
+      // 分两批驱动（怀疑 morph 与 animActive 同批被官方栏合并为一次更新 → 当作首次挂载不播反向）：
+      // 第 1 批先开反向播放窗口，第 2 批 80ms 后换回基础形态（已挂载态换 icon → 官方栏按替换播放）
+      this.profileSettingsAnimActive = true;
+      hilog.info(0x0000, 'IconAnim', 'settings reset: window on');
+      this.profileSettingsReturnEndTimer = setTimeout((): void => {
+        this.profileSettingsMorph = false;
+        hilog.info(0x0000, 'IconAnim', 'settings reset: morph->base');
+        this.profileSettingsReturnEndTimer = setTimeout((): void => {
+          this.profileSettingsAnimActive = false;
+          this.profileSettingsTapLocked = false;
+          this.profileSettingsReturnEndTimer = 0;
+          hilog.info(0x0000, 'IconAnim', 'settings reset: window off');
+        }, 420);
+      }, 80);
+    }, 320);
+  }
+
+  private resetProfileBookIcon(): void {
+    if (!this.profileBookMorph || this.profileBookReturnTimer !== 0) {
+      return;
+    }
+    this.profileBookReturnTimer = setTimeout((): void => {
+      this.profileBookReturnTimer = 0;
+      this.profileBookAnimActive = true;
+      hilog.info(0x0000, 'IconAnim', 'book reset: window on');
+      this.profileBookReturnEndTimer = setTimeout((): void => {
+        this.profileBookMorph = false;
+        hilog.info(0x0000, 'IconAnim', 'book reset: morph->base');
+        this.profileBookReturnEndTimer = setTimeout((): void => {
+          this.profileBookAnimActive = false;
+          this.profileBookTapLocked = false;
+          this.profileBookReturnEndTimer = 0;
+          hilog.info(0x0000, 'IconAnim', 'book reset: window off');
+        }, 420);
+      }, 80);
+    }, 320);
+  }
+
+  private resetProfileEditIcon(): void {
+    if (!this.profileEditMorph || this.profileEditReturnTimer !== 0) {
+      return;
+    }
+    this.profileEditReturnTimer = setTimeout((): void => {
+      this.profileEditReturnTimer = 0;
+      this.profileEditAnimActive = true;
+      hilog.info(0x0000, 'IconAnim', 'edit reset: window on');
+      this.profileEditReturnEndTimer = setTimeout((): void => {
+        this.profileEditMorph = false;
+        hilog.info(0x0000, 'IconAnim', 'edit reset: morph->base');
+        this.profileEditReturnEndTimer = setTimeout((): void => {
+          this.profileEditAnimActive = false;
+          this.profileEditTapLocked = false;
+          this.profileEditReturnEndTimer = 0;
+          hilog.info(0x0000, 'IconAnim', 'edit reset: window off');
+        }, 420);
+      }, 80);
+    }, 320);
+  }
+
+  // 分享面板关闭（ProfilePage 回调，覆盖复制/系统分享/点外/返回键所有关闭路径）
+  // → 分享钮反向复位。面板仍在打开时 morph 保持，符合「弹窗开着 = 第二形态」。
+  private onProfileShareSheetClosed(): void {
+    if (!this.profileShareMorph || this.profileShareReturnTimer !== 0) {
+      return;
+    }
+    this.profileShareReturnTimer = setTimeout((): void => {
+      this.profileShareReturnTimer = 0;
+      // 分两批驱动（同设置钮：先开窗口，80ms 后换回基础形态）
+      this.profileShareAnimActive = true;
+      hilog.info(0x0000, 'IconAnim', 'share reset: window on');
+      this.profileShareReturnEndTimer = setTimeout((): void => {
+        this.profileShareMorph = false;
+        hilog.info(0x0000, 'IconAnim', 'share reset: morph->base');
+        this.profileShareReturnEndTimer = setTimeout((): void => {
+          this.profileShareAnimActive = false;
+          this.profileShareTapLocked = false;
+          this.profileShareReturnEndTimer = 0;
+          hilog.info(0x0000, 'IconAnim', 'share reset: window off');
+        }, 420);
+      }, 80);
+    }, 320);
   }
 
   private async setupFullScreen(): Promise<void> {
@@ -1609,16 +1823,22 @@ struct Index {
             position: BadgePosition.RightTop,
             style: { badgeColor: $r('app.color.semantic_red'), color: ColorTokens.onDanger, badgeSize: 14 },
           })           {
-            Image(this.bottomTabItems()[index].icon)
-              .width(24).height(24)
-              .objectFit(ImageFit.Contain)
-              .fillColor(this.currentIndex === index ? $r('app.color.ds_brand') : $r('app.color.ds_icon'))
+            SymbolGlyph(this.currentIndex === index
+              ? (this.bottomTabItems()[index].iconActive ?? this.bottomTabItems()[index].icon)
+              : this.bottomTabItems()[index].icon)
+              .fontSize(24)
+              .fontColor([this.currentIndex === index ? $r('app.color.ds_brand') : $r('app.color.ds_icon')])
+              // 选中时轮廓→实心形态替换（官方 ReplaceSymbolEffect 交叉过渡，信封拆信同款；
+              // 上一版 Scale 无形态变化不符合用户预期的「点击事件动画」）。
+              .symbolEffect(new ReplaceSymbolEffect(), this.dockPulseIdx === index)
           }
         } else {
-          Image(this.bottomTabItems()[index].icon)
-            .width(24).height(24)
-            .objectFit(ImageFit.Contain)
-            .fillColor(this.currentIndex === index ? $r('app.color.ds_brand') : $r('app.color.ds_icon'))
+          SymbolGlyph(this.currentIndex === index
+            ? (this.bottomTabItems()[index].iconActive ?? this.bottomTabItems()[index].icon)
+            : this.bottomTabItems()[index].icon)
+            .fontSize(24)
+            .fontColor([this.currentIndex === index ? $r('app.color.ds_brand') : $r('app.color.ds_icon')])
+            .symbolEffect(new ReplaceSymbolEffect(), this.dockPulseIdx === index)
         }
       }
       .width(28).height(28)
@@ -1696,7 +1916,7 @@ struct Index {
   }
 
   // 屏宽（vp）：背景图卡按 16:10 估算高度用。px→vp 走 densityPixels 除法
-  // （与 PrivacyConsentDialog.screenWidthVp 同法，不依赖 px2vp 的 UIContext 形态）。
+  // （不依赖 px2vp 的 UIContext 形态）。
   private screenWidthVp(): number {
     try {
       const d: number = display.getDefaultDisplaySync().densityPixels;
@@ -1844,14 +2064,29 @@ struct Index {
               visualHeight: LayoutTokens.iconButton,
               touchTargetHeight: LayoutTokens.minTouchTarget,
               action: (): void => {
-                this.getUIContext().getRouter().pushUrl({ url: 'pages/CollectionPage' });
+                if (this.profileBookTapLocked || this.profileBookMorph) {
+                  return;
+                }
+                this.profileBookTapLocked = true;
+                this.profileBookMorph = true;
+                this.profileBookAnimActive = true;
+                this.profileBookNavTimer = setTimeout((): void => {
+                  this.getUIContext().getRouter().pushUrl({ url: 'pages/CollectionPage' });
+                }, 260);
               },
             }) {
               Row() {
-                Image(resolveSettingsIcon('book'))
-                  .width(IconTokens.standard)
-                  .height(IconTokens.standard)
-                  .fillColor(ColorTokens.icon)
+                // 形态变化：book → book_open_fill；窗口内 if 分支常驻，420ms 换回基础资源即反向过渡
+                if (this.profileBookAnimActive) {
+                  SymbolGlyph(this.profileBookMorph ? resolveActionIconMorph('book') : resolveSettingsIcon('book'))
+                    .symbolEffect(new ReplaceSymbolEffect(), true)
+                    .fontSize(IconTokens.standard)
+                    .fontColor([ColorTokens.icon])
+                } else {
+                  SymbolGlyph(resolveSettingsIcon('book'))
+                    .fontSize(IconTokens.standard)
+                    .fontColor([ColorTokens.icon])
+                }
               }
               .width(LayoutTokens.iconButton)
               .height(LayoutTokens.iconButton)
@@ -1895,14 +2130,31 @@ struct Index {
                 visualHeight: LayoutTokens.iconButton,
                 touchTargetHeight: LayoutTokens.minTouchTarget,
                 action: (): void => {
-                  this.getUIContext().getRouter().pushUrl({ url: 'pages/BookmarkFolderPage' });
+                  if (this.profileEditTapLocked || this.profileEditMorph) {
+                    return;
+                  }
+                  this.profileEditTapLocked = true;
+                  this.profileEditMorph = true;
+                  this.profileEditAnimActive = true;
+                  this.profileEditNavTimer = setTimeout((): void => {
+                    this.getUIContext().getRouter().pushUrl({ url: 'pages/BookmarkFolderPage' });
+                  }, 260);
                 },
               }) {
                 Row() {
-                  Image(resolveSettingsIcon('edit'))
-                    .width(IconTokens.standard)
-                    .height(IconTokens.standard)
-                    .fillColor(ColorTokens.icon)
+                  // 形态变化：edit → square_and_pencil_fill（同 book 范式：if 常驻，420ms 换资源反向）
+                  if (this.profileEditAnimActive) {
+                    SymbolGlyph(this.profileEditMorph
+                      ? $r('sys.symbol.square_and_pencil_fill')
+                      : resolveSettingsIcon('edit'))
+                      .symbolEffect(new ReplaceSymbolEffect(), true)
+                      .fontSize(IconTokens.standard)
+                      .fontColor([ColorTokens.icon])
+                  } else {
+                    SymbolGlyph(resolveSettingsIcon('edit'))
+                      .fontSize(IconTokens.standard)
+                      .fontColor([ColorTokens.icon])
+                  }
                 }
                 .width(LayoutTokens.iconButton)
                 .height(LayoutTokens.iconButton)
@@ -1974,10 +2226,27 @@ struct Index {
   // / badge / 无障碍（基准 §7.6）。自研那颗 40vp 圆从此退役，只留子分段行的「管理收藏夹」。
   private profileMenuItems(): Array<HdsNavigationMenuItemOptions> {
     const settingContent: HdsNavigationIconOptions = {
-      icon: resolveSettingsIcon('gear'),
+      // 形态变化：线条 gearshape → 实心 gearshape_fill（设置键不在 C-ICON-MORPH@1 配对表内，就地配对）。
+      // content.menu 槽拿不到 if 分支：morph 驱动 icon 换资源，animActive 只作 Replace 开关；
+      // 420ms 仅切 morph（窗口内 options 重建 → 反向 Replace），840ms 才关 animActive。
+      icon: new SymbolGlyphModifier(
+        this.profileSettingsMorph ? $r('sys.symbol.gearshape_fill') : resolveSettingsIcon('gear'))
+        .fontSize(24).fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.profileSettingsAnimActive),
       label: '设置',
       action: (): void => {
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/SettingsPage' });
+        // 防连点：连续点击只认第一次，避免重复 pushUrl 与动画叠加。
+        // 锁跨整个持久态，解锁在回到本页的反向复位收尾（resetProfileSettingsIcon）。
+        if (this.profileSettingsTapLocked || this.profileSettingsMorph) {
+          return;
+        }
+        this.profileSettingsTapLocked = true;
+        this.profileSettingsMorph = true;
+        this.profileSettingsAnimActive = true;
+        // 跳页延迟 260ms：让形态变化在离场前可见
+        this.profileSettingsNavTimer = setTimeout((): void => {
+          this.getUIContext().getRouter().pushUrl({ url: 'pages/SettingsPage' });
+        }, 260);
       },
     };
     const setting: HdsNavigationMenuItemOptions = { content: settingContent };
@@ -1985,11 +2254,24 @@ struct Index {
       return [setting];
     }
     const shareContent: HdsNavigationIconOptions = {
-      icon: resolveActionIcon('share'),
+      // 形态变化：分享线 → 右上斜实心箭头（C-ICON-MORPH@1 share 配对；两段窗口同「设置」）
+      icon: new SymbolGlyphModifier(
+        this.profileShareMorph ? resolveActionIconMorph('share') : resolveActionIcon('share'))
+        .fontSize(24).fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.profileShareAnimActive),
       label: '分享主页',
       action: (): void => {
-        // 递增信号 → ProfilePage @Watch：分享弹层/文案/系统分享仍由 ProfilePage 完成
-        this.profileShareSeq += 1;
+        // 分享面板打开期间保持第二形态；关闭由 ProfilePage.onShareSheetClosed 回调复位
+        if (this.profileShareTapLocked || this.profileShareMorph) {
+          return;
+        }
+        this.profileShareTapLocked = true;
+        this.profileShareMorph = true;
+        this.profileShareAnimActive = true;
+        this.profileShareNavTimer = setTimeout((): void => {
+          // 递增信号 → ProfilePage @Watch：分享弹层/文案/系统分享仍由 ProfilePage 完成
+          this.profileShareSeq += 1;
+        }, 260);
       },
     };
     const share: HdsNavigationMenuItemOptions = { content: shareContent };
@@ -2152,6 +2434,8 @@ struct Index {
           folderCount: $profileFolderCount,
           profilePresented: $profilePresented,
           profileShareSeq: $profileShareSeq,
+          // 分享面板关闭（复制/系统分享/点外/返回键任一关闭路径）→ 分享钮反向复位
+          onShareSheetClosed: (): void => { this.onProfileShareSheetClosed(); },
           // 资料卡下发给列表第 0 项：它跟着列表滚走、穿到栏底之下，不再占住标题栏的手势盲区
           heroHeader: (): void => { this.profileHeroBlock(); },
           // 分段栏两行：资料卡之下、列表之上，随列表滚到顶后吸住
@@ -2295,8 +2579,8 @@ struct Index {
       Navigation(this.pageStack) {
         Stack({ alignContent: Alignment.Bottom }) {
           Column() {
-            // ⚠️ 隐私红线：未同意隐私政策前不构建主 Tab 内容。
-            // 同意后 privacyAgreed 变 '1' → build 重跑 → 正常构建 Tab 并加载。
+            // ⚠️ 隐私红线：privacyAgreed 未置位前不构建主 Tab 内容。
+            // 启动静默置位后变 '1' → build 重跑 → 正常构建 Tab 并加载。
             if (this.privacyAgreed !== '1') {
               Blank()
             } else if (this.hdsFloatingBar) {
@@ -2320,7 +2604,7 @@ struct Index {
 
           // API 20-22 分支：自绘悬浮玻璃药丸底栏（BottomTabBar，纯标准 ArkUI，无 HDS 依赖）。
           // 与 API 23+ 的 HdsTabs 悬浮条同款视觉；三键导航避让由 margin 承担（审核问题③）。
-          // 未同意隐私政策时不渲染底栏（此时没有可切换的页面，避免空白壳里出现可点的假壳）。
+          // privacyAgreed 未置位时不渲染底栏（此时没有可切换的页面，避免空白壳里出现可点的假壳）。
           if (!this.hdsFloatingBar && this.privacyAgreed === '1') {
             Row() {
               BottomTabBar({

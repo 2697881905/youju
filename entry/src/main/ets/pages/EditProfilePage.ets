@@ -18,6 +18,7 @@ import { ColorTokens } from '../design/tokens/color';
 import { MotionCurves, MotionTokens } from '../design/tokens/motion';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 import { TypeTokens } from '../design/tokens/type';
 import { EditableProfilePreview } from '../components/EditableProfilePreview';
 
@@ -63,6 +64,12 @@ export struct EditProfilePage {
   private pendingProfileBackgroundImage: CompressedImage | null = null;
   // 交给 HdsNavigation.bindToScrollable，驱动顶栏渐变模糊
   private pageScroller: Scroller = new Scroller();
+
+  // 离开本页（返回入口页）时自增返回信号：宿主图标在可见状态下反向复位。
+  // 必须用 onPageHide——进入页时发信号会让宿主在不可见期间消费掉复位与动画。
+  onPageHide(): void {
+    bumpNavReturnSignal();
+  }
 
   aboutToAppear(): void {
     // 登录闸门：编辑资料只对自己有意义，未登录进来是一张空表单（保存必然 401）。

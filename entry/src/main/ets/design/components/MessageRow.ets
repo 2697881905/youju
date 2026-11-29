@@ -17,6 +17,8 @@ export struct MessageRow {
   @Prop name: string = '';
   @Prop useIcon: boolean = false;
   @Prop icon: Resource = $r('app.media.notification_system');
+  // 官方符号图标通道（P1）：系统通知入口传 sys.symbol 符号，经 IconTile 符号通道渲染。
+  @Prop iconSymbol?: Resource = undefined;
   @Prop unread: boolean = false;
   @Prop unreadCount: number = 0;
   @Prop titleMaxLines: number = 1;
@@ -57,6 +59,7 @@ export struct MessageRow {
     if (this.useIcon) {
       IconTile({
         icon: this.icon,
+        iconSymbol: this.iconSymbol,
         tileSize: IconTokens.empty,
         iconSize: IconTokens.standard,
       })

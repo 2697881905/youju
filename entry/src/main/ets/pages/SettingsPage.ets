@@ -20,6 +20,7 @@ import {
   GlassBarInsetRow,
 } from '../design/components/HdsGlassBackSurface';
 import { shareUserDataExport } from '../utils/dataExport';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 
 @Entry
 @Component
@@ -40,6 +41,13 @@ export struct SettingsPage {
   aboutToAppear(): void {
     this.isAdmin = getIsAdmin();
     this.loadStatusBarHeight();
+  }
+
+  // 本页自增返回信号：行内图标在从目标页返回时反向复位。
+  // ⚠️ 必须在 onPageHide（离开/返回时）发——放在 onPageShow（进入页时）会让宿主 Index
+  // 在不可见期间消费掉复位与反向动画，返回时就看不到反向过渡（真机实锤根因）。
+  onPageHide(): void {
+    bumpNavReturnSignal();
   }
 
   private async loadStatusBarHeight(): Promise<void> {
@@ -195,23 +203,8 @@ export struct SettingsPage {
   @Builder
   sectionRow(icon: string, title: string, onTap: () => void): void {
     ListItem() {
-      Row({ space: 12 }) {
-        Image(resolveSettingsIcon(icon))
-          .width(22).height(22)
-          .objectFit(ImageFit.Contain)
-          .fillColor($r('app.color.ds_icon'))
-        Text(title)
-          .fontSize(16).fontFamily($r('app.string.font_family'))
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1);
-        Image(resolveSettingsIcon('chevronRight'))
-          .width(18).height(18)
-          .objectFit(ImageFit.Contain)
-          .fillColor($r('app.color.ds_icon'))
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-      .onClick(() => { onTap(); })
+      // 跳页入口：形态保持到从目标页返回（返回信号复位）。
+      SettingsRow({ icon: icon, title: title, onTap: onTap, persistToReturn: true })
     }
   }
 
@@ -281,10 +274,9 @@ export struct SettingsPage {
         ListItemGroup() {
           ListItem() {
             Row({ space: 12 }) {
-              Image(resolveSettingsIcon('system'))
-                .width(22).height(22)
-                .objectFit(ImageFit.Contain)
-                .fillColor($r('app.color.ds_icon'))
+              SymbolGlyph(resolveSettingsIcon('system'))
+                .fontSize(22)
+                .fontColor([$r('app.color.ds_icon')])
               Column({ space: 2 }) {
                 Text('跟随系统')
                   .fontSize(16).fontFamily($r('app.string.font_family'))
@@ -309,10 +301,9 @@ export struct SettingsPage {
 
           ListItem() {
             Row({ space: 12 }) {
-              Image(resolveSettingsIcon('dark'))
-                .width(22).height(22)
-                .objectFit(ImageFit.Contain)
-                .fillColor($r('app.color.ds_icon'))
+              SymbolGlyph(resolveSettingsIcon('dark'))
+                .fontSize(22)
+                .fontColor([$r('app.color.ds_icon')])
               Column({ space: 2 }) {
                 Text('深色模式')
                   .fontSize(16).fontFamily($r('app.string.font_family'))
@@ -337,9 +328,15 @@ export struct SettingsPage {
             .padding({ left: 16, right: 16, top: 14, bottom: 14 })
           }
 
-          this.sectionRow('trash', '清除缓存', (): void => {
-            this.onClearCacheClick();
-          })
+          ListItem() {
+            // 就地动作（不跳页）：保持瞬时两段窗口，不等待返回信号。
+            SettingsRow({
+              icon: 'trash',
+              title: '清除缓存',
+              persistToReturn: false,
+              onTap: (): void => { this.onClearCacheClick(); },
+            })
+          }
         }
         .attributeModifier(this.groupCard)
 
@@ -365,39 +362,24 @@ export struct SettingsPage {
         if (this.loggedIn()) {
           ListItemGroup() {
             ListItem() {
-              Row({ space: 12 }) {
-                Image(resolveSettingsIcon('logout'))
-                  .width(22).height(22)
-                  .objectFit(ImageFit.Contain)
-                  .fillColor($r('app.color.ds_icon'))
-                Text('退出登录')
-                  .fontSize(16).fontFamily($r('app.string.font_family'))
-                  .fontColor($r('app.color.semantic_red'))
-                  .layoutWeight(1);
-                Image(resolveSettingsIcon('chevronRight'))
-                  .width(18).height(18)
-                  .objectFit(ImageFit.Contain)
-                  .fillColor($r('app.color.ds_icon'))
-              }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .onClick(() => { this.onLogoutClick(); })
+              SettingsRow({
+                icon: 'logout',
+                title: '退出登录',
+                titleColor: $r('app.color.semantic_red'),
+                persistToReturn: false,
+                onTap: (): void => { this.onLogoutClick(); },
+              })
             }
 
             ListItem() {
-              Row({ space: 12 }) {
-                Image(resolveSettingsIcon('trash'))
-                  .width(22).height(22)
-                  .objectFit(ImageFit.Contain)
-                  .fillColor($r('app.color.ds_icon'))
-                Text('账号注销')
-                  .fontSize(16).fontFamily($r('app.string.font_family'))
-                  .fontColor($r('app.color.semantic_red'))
-                  .layoutWeight(1);
-              }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .onClick(() => { this.onDeactivateClick(); })
+              SettingsRow({
+                icon: 'trash',
+                title: '账号注销',
+                titleColor: $r('app.color.semantic_red'),
+                showChevron: false,
+                persistToReturn: false,
+                onTap: (): void => { this.onDeactivateClick(); },
+              })
             }
           }
           .attributeModifier(this.groupCard)
@@ -421,5 +403,167 @@ export struct SettingsPage {
     .height('100%')
     .backgroundColor($r('app.color.bg_primary'))
     .transition(buildPageTransition());
+  }
+}
+// 设置行：图标点击动画内置在组件里（每个实例各自一份动画窗口/点击锁，
+// 只弹被点的那一行；共享一个 @State 会让所有行同时跳）。
+@Component
+struct SettingsRow {
+  icon: string = '';
+  title: string = '';
+  titleColor: ResourceColor = $r('app.color.text_primary');
+  showChevron: boolean = true;
+  // 跳页行：形态保持到从目标页返回；瞬时行（清除缓存/退出登录/注销）保持短窗口。
+  persistToReturn: boolean = true;
+  onTap: () => void = (): void => {};
+
+  // 图标持久两态：跳页期间保持第二形态（book 切实心、chevron 切圆底），返回信号才反向复位。
+  @State iconMorph: boolean = false;
+  @State iconAnimActive: boolean = false;
+  // 返回信号（本页 onPageShow 自增）：只复位 morph 中的那一行。
+  @StorageLink('navReturnSignal') @Watch('onNavReturn') navReturnSignal: number = 0;
+  private tapLocked: boolean = false;
+  // 正向窗口（420ms）：只关闭 Replace 播放窗口，形态保持。
+  private animTimer: number = -1;
+  // 反向段：返回转场（320ms）后切回基础形态，再 420ms 关窗口解锁。
+  private returnTimer: number = -1;
+  private animReverseTimer: number = -1;
+  // 跳页延迟一档，先让形态变化可见。
+  private actionTimer: number = -1;
+
+  aboutToDisappear(): void {
+    if (this.animTimer >= 0) {
+      clearTimeout(this.animTimer);
+      this.animTimer = -1;
+    }
+    if (this.returnTimer >= 0) {
+      clearTimeout(this.returnTimer);
+      this.returnTimer = -1;
+    }
+    if (this.animReverseTimer >= 0) {
+      clearTimeout(this.animReverseTimer);
+      this.animReverseTimer = -1;
+    }
+    if (this.actionTimer >= 0) {
+      clearTimeout(this.actionTimer);
+      this.actionTimer = -1;
+    }
+  }
+
+  private onNavReturn(): void {
+    if (!this.persistToReturn || !this.iconMorph) {
+      return;
+    }
+    if (this.returnTimer >= 0) {
+      clearTimeout(this.returnTimer);
+    }
+    // 返回转场（320ms）结束后再切形态，反向 Replace 才在页面可见时播放。
+    this.returnTimer = setTimeout((): void => {
+      this.returnTimer = -1;
+      if (!this.iconMorph) {
+        return;
+      }
+      this.iconMorph = false;
+      this.iconAnimActive = true;
+      this.animReverseTimer = setTimeout((): void => {
+        this.animReverseTimer = -1;
+        this.iconAnimActive = false;
+        this.tapLocked = false;
+      }, 420);
+    }, 320);
+  }
+
+  // 左侧图标第二形态：设置行里只有 book 有配对（book_open_fill），其余保持原图标。
+  private rowIcon(morph: boolean): Resource {
+    if (morph && this.icon === 'book') {
+      return $r('sys.symbol.book_open_fill');
+    }
+    return resolveSettingsIcon(this.icon);
+  }
+
+  private playAnim(): void {
+    if (this.animTimer >= 0) {
+      clearTimeout(this.animTimer);
+    }
+    if (this.animReverseTimer >= 0) {
+      clearTimeout(this.animReverseTimer);
+    }
+    this.iconMorph = true;
+    this.iconAnimActive = true;
+    if (this.persistToReturn) {
+      this.animTimer = setTimeout((): void => {
+        this.animTimer = -1;
+        // 形态保持：这里只关闭正向播放窗口，不复位 morph。
+        this.iconAnimActive = false;
+      }, 420);
+      // 导航锁覆盖到转场结束（900ms）再释放：420ms（跳页 260 + 转场未结束）释放过早，
+      // 转场中的第二次点击会再次 pushUrl → 双跳（与消息/搜索同款问题）。
+      setTimeout((): void => {
+        this.tapLocked = false;
+      }, 900);
+      return;
+    }
+    this.animTimer = setTimeout((): void => {
+      this.animTimer = -1;
+      // 重新打开反向播放窗口（窗口内换回基础形态才出反向过渡，窗口外变更=无动画）
+      this.iconMorph = false;
+      this.iconAnimActive = true;
+      this.animReverseTimer = setTimeout((): void => {
+        this.animReverseTimer = -1;
+        this.iconAnimActive = false;
+        this.tapLocked = false;
+      }, 420);
+    }, 420);
+  }
+
+  build() {
+    Row({ space: 12 }) {
+      if (this.iconAnimActive) {
+        SymbolGlyph(this.rowIcon(this.iconMorph))
+          .fontSize(22)
+          .fontColor([$r('app.color.ds_icon')])
+          .symbolEffect(new ReplaceSymbolEffect(), true)
+      } else {
+        SymbolGlyph(this.rowIcon(this.iconMorph))
+          .fontSize(22)
+          .fontColor([$r('app.color.ds_icon')])
+      }
+      Text(this.title)
+        .fontSize(16).fontFamily($r('app.string.font_family'))
+        .fontColor(this.titleColor)
+        .layoutWeight(1);
+      if (this.showChevron) {
+        if (this.iconAnimActive) {
+          SymbolGlyph(this.iconMorph
+            ? $r('sys.symbol.chevron_right_circle')
+            : $r('sys.symbol.chevron_right'))
+            .fontSize(18)
+            .fontColor([$r('app.color.ds_icon')])
+            .symbolEffect(new ReplaceSymbolEffect(), true)
+        } else {
+          SymbolGlyph(this.iconMorph
+            ? $r('sys.symbol.chevron_right_circle')
+            : $r('sys.symbol.chevron_right'))
+            .fontSize(18)
+            .fontColor([$r('app.color.ds_icon')])
+        }
+      }
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .onClick(() => {
+      if (this.tapLocked) {
+        return;
+      }
+      this.tapLocked = true;
+      this.playAnim();
+      if (this.actionTimer >= 0) {
+        clearTimeout(this.actionTimer);
+      }
+      this.actionTimer = setTimeout((): void => {
+        this.actionTimer = -1;
+        this.onTap();
+      }, 260);
+    })
   }
 }

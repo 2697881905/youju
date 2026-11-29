@@ -16,6 +16,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { getUserId } from '../utils/auth';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 
 @Entry
 @Component
@@ -33,6 +34,12 @@ export struct BookmarkFolderPage {
   private renameController: CustomDialogController | null = null;
   // 顶栏渐变模糊的滚动源
   private pageScroller: Scroller = new Scroller();
+
+  // 离开本页（返回入口页）时自增返回信号：宿主图标在可见状态下反向复位。
+  // 必须用 onPageHide——进入页时发信号会让宿主在不可见期间消费掉复位与动画。
+  onPageHide(): void {
+    bumpNavReturnSignal();
+  }
 
   aboutToAppear(): void {
     // 登录闸门：收藏夹是「我自己的数据」，未登录进来只会是「加载失败」空壳。
@@ -172,9 +179,9 @@ export struct BookmarkFolderPage {
       .layoutWeight(1)
 
       // 操作：重命名 / 删除
-      Text('⋯')
-        .fontSize(18).fontFamily($r('app.string.font_family')).fontColor(ColorTokens.secondary)
-        .width(32).textAlign(TextAlign.Center)
+      SymbolGlyph($r('sys.symbol.more'))
+        .fontSize(18).fontColor([ColorTokens.secondary])
+        .width(32)
         .onClick(() => {
           this.getUIContext().showAlertDialog({
             title: '操作',

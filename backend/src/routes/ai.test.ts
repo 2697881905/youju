@@ -186,7 +186,7 @@ describe('POST /v1/ai/structure-draft', () => {
     expect(res.json.message).toContain('正文太短');
   });
 
-  it('happy path：过滤已退役的 metric 与未知类型，主视觉指向 insight，响应带推断体裁与骨架', async () => {
+  it('happy path：过滤已退役的 metric 与未知类型，主视觉指向 insight，响应带推断体裁、骨架与丢弃计数', async () => {
     mockChatContent(JSON.stringify({
       genre: 'review',
       blocks: [
@@ -212,6 +212,9 @@ describe('POST /v1/ai/structure-draft', () => {
     expect(document.blocks[0].id).toMatch(/^ai_\d+_\d+$/);
     expect(res.json.data.genre).toBe('review');
     expect(res.json.data.template).toBe('review_score');
+    // C-603/R5：metric 与 mystery 两块因类型不符被丢弃，droppedBlocks 恒为 number
+    expect(res.json.data.droppedBlocks).toBe(2);
+    expect(typeof res.json.data.droppedBlocks).toBe('number');
   });
 
   it('作者未传 genre：LLM 推断体裁生效，模板按推断体裁回表', async () => {
@@ -229,26 +232,29 @@ describe('POST /v1/ai/structure-draft', () => {
     expect(res.json.data.genre).toBe('tutorial');
     expect(res.json.data.template).toBe('tutorial_path');
     expect(res.json.data.document.blocks).toHaveLength(2);
+    expect(res.json.data.droppedBlocks).toBe(0);
   });
 
-  it('模型返回未知 genre → 回退作者标记的体裁，块类型按回退体裁过滤', async () => {
+  it('模型返回未知 genre → 回退作者标记的体裁；块类型不再因体裁过滤被丢（并集白名单）', async () => {
     mockChatContent(JSON.stringify({
       genre: 'essay',
       blocks: [
         { type: 'insight', value: '结论有效' },
-        { type: 'steps', items: ['步骤不该出现在 review'] },
+        { type: 'steps', items: ['并集白名单下 steps 不再被体裁过滤丢弃'] },
       ],
     }));
     const res = await req('POST', '/v1/ai/structure-draft', {
-      content: '这段正文足够长，用来验证未知体裁回退到作者标记体裁后的块类型过滤逻辑。',
+      content: '这段正文足够长，用来验证未知体裁回退到作者标记体裁后，体裁只影响 genre 与模板。',
       genre: 'review',
       zone: 'insight',
     }, authHeader());
     expect(res.status).toBe(200);
     expect(res.json.data.genre).toBe('review');
-    // steps 不在 review 的可用类型里 → 被丢弃
-    expect(res.json.data.document.blocks).toHaveLength(1);
+    // C-601/R2：白名单为四类并集，体裁错判不再导致合法类型被静默丢弃
+    expect(res.json.data.document.blocks).toHaveLength(2);
     expect(res.json.data.document.blocks[0].type).toBe('insight');
+    expect(res.json.data.document.blocks[1].type).toBe('steps');
+    expect(res.json.data.droppedBlocks).toBe(0);
   });
 
   it('干货模式：模型推断 share → 回退 review，模板回表 review_score', async () => {
@@ -290,6 +296,47 @@ describe('POST /v1/ai/structure-draft', () => {
     expect(res.status).toBe(400);
     expect(res.json.message).toContain('随记内容不需要 AI 整理');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('C-601/R5：droppedBlocks 统计所有因格式不符被丢弃的原始块（非对象/空 value/空 items/空 compare）', async () => {
+    mockChatContent(JSON.stringify({
+      genre: 'review',
+      blocks: [
+        '不是对象的原始块',
+        { type: 'insight', value: '   ' },
+        { type: 'compare', leftLabel: 'A', rightLabel: 'B' },
+        { type: 'steps', items: [' ', '  '] },
+        { type: 'list', items: ['预算 3000 以内的人'] },
+      ],
+    }));
+    const res = await req('POST', '/v1/ai/structure-draft', {
+      content: '这段正文足够长，用来验证格式不符的块都被统计进丢弃计数并随响应返回。',
+      genre: 'review',
+    }, authHeader());
+    expect(res.status).toBe(200);
+    expect(res.json.data.document.blocks).toHaveLength(1);
+    expect(res.json.data.document.blocks[0].type).toBe('list');
+    expect(res.json.data.droppedBlocks).toBe(4);
+  });
+
+  it('C-601/R3/R6：预算对齐（max_tokens 2400 / temperature 0.2）、输入全文不截断、prompt 含判定标准与禁混块', async () => {
+    mockChatContent(JSON.stringify({ genre: 'review', blocks: [{ type: 'insight', value: '结论' }] }));
+    const tail = '结尾句子必须原样出现在发给模型的输入里。';
+    const longContent = '这三周我每天记录这台手机的亮屏时间，平均 8.4 小时，超出官方标称。'.repeat(100) + tail;
+    expect(longContent.length).toBeGreaterThan(3000); // 旧实现 slice(0,3000) 会把 tail 截掉
+    const res = await req('POST', '/v1/ai/structure-draft', { content: longContent, genre: 'review' }, authHeader());
+    expect(res.status).toBe(200);
+    const fetchMock = (globalThis as any).fetch as jest.Mock;
+    expect(fetchMock).toHaveBeenCalled();
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(payload.max_tokens).toBe(2400);
+    expect(payload.temperature).toBe(0.2);
+    const systemText: string = payload.messages.find((m: { role: string }) => m.role === 'system').content;
+    const userText: string = payload.messages.find((m: { role: string }) => m.role === 'user').content;
+    expect(systemText).toContain('禁止混块');
+    expect(systemText).toContain('适合什么样的人');
+    expect(systemText).toContain('2-4');
+    expect(userText).toContain(tail);
   });
 
   it('AI 返回空 blocks → 503 + 可理解文案', async () => {

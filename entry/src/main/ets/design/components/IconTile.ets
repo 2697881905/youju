@@ -17,13 +17,22 @@ export struct IconTile {
   // 实测依据：chevron_right（fill="none" + stroke）在 SettingsPage/ProfilePage 长期挂 fillColor
   // 一直渲染正常，未出现"轮廓被补成实心"。原先"勿在此 fillColor"的注释在现行 API 下不成立。
   @Prop showBackground: boolean = true;
+  // 官方符号渲染通道（P1 图标官方库化）：传入时以 SymbolGlyph 渲染——sys.symbol 资源
+  // 不能走 Image 通道（渲染空白）；SVG 图标仍走 icon。
+  @Prop iconSymbol?: Resource = undefined;
 
   build() {
     Row() {
-      Image(this.icon)
-        .width(this.iconSize)
-        .height(this.iconSize)
-        .fillColor(ColorTokens.icon)
+      if (this.iconSymbol !== undefined) {
+        SymbolGlyph(this.iconSymbol)
+          .fontSize(this.iconSize)
+          .fontColor([ColorTokens.icon])
+      } else {
+        Image(this.icon)
+          .width(this.iconSize)
+          .height(this.iconSize)
+          .fillColor(ColorTokens.icon)
+      }
     }
     .width(this.tileSize)
     .height(this.tileSize)

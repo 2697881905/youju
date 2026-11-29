@@ -18,6 +18,29 @@ else
   fail=1
 fi
 
+# 1b) 联调桩开关必须彻底移除（2026-11-29 上架收口新增）。
+#     DEV_AUTO_LOGIN=true → release 包启动即静默登录测试号；后端 dev-seed-openid 白名单
+#     允许任何人冒充该账号；EntryAbility 里的启动桩登录是同一条链路的前端入口。
+if grep -q "DEV_AUTO_LOGIN: boolean = true" entry/src/main/ets/utils/buildMode.ets 2>/dev/null \
+   || grep -q "loginWithDevStub" entry/src/main/ets/entryability/EntryAbility.ets \
+   || grep -q "DEV_SEED_OPENID" backend/src/routes/auth.ts; then
+  echo "❌ 联调桩开关未还原（DEV_AUTO_LOGIN / 启动桩登录 / 后端白名单）—— 上架必打回"
+  fail=1
+else
+  echo "✅ 联调桩开关已还原（无 DEV_AUTO_LOGIN / 启动桩登录 / 后端白名单）"
+fi
+
+# 1c) 首启隐私必须明示同意（2026-11-29 上架收口新增）。
+#     静默置位 privacyAgreed 是 AGC 隐私红线最常见的打回项；必须保留弹窗与「不同意」退出。
+if grep -q "private showPrivacyDialog(" entry/src/main/ets/pages/Index.ets \
+   && grep -q "private declinePrivacy(" entry/src/main/ets/pages/Index.ets \
+   && ! grep -q "ensurePrivacyAgreed" entry/src/main/ets/pages/Index.ets; then
+  echo "✅ 首启隐私明示同意弹窗就位（含不同意退出，无静默置位）"
+else
+  echo "❌ 首启隐私弹窗被删或仍有静默置位 —— AGC 隐私红线"
+  fail=1
+fi
+
 # 2) release 中间产物不能是 debug 形态
 MOD="entry/build/release/intermediates/res/default/module.json"
 if [ -f "$MOD" ]; then
@@ -49,16 +72,16 @@ if [ -z "$VER" ]; then
   fail=1
 else
   if grep -q "APP_VERSION_NAME: string = '$VER'" entry/src/main/ets/utils/buildMode.ets; then
-    echo "✅ APP_VERSION_NAME = $VER（与 app.json5 一致）"
+    echo "✅ APP_VERSION_NAME = ${VER}（与 app.json5 一致）"
   else
-    echo "❌ buildMode.ets 的 APP_VERSION_NAME 与 app.json5（$VER）不一致 —— 版本号漏改"
+    echo "❌ buildMode.ets 的 APP_VERSION_NAME 与 app.json5（${VER}）不一致 —— 版本号漏改"
     fail=1
   fi
   for f in entry/src/main/ets/pages/AboutPage.ets entry/src/main/ets/pages/SettingsPage.ets; do
     if grep -q "APP_VERSION_NAME" "$f"; then
       echo "✅ $(basename "$f") 取单一常量 APP_VERSION_NAME"
     elif grep -q "$VER" "$f"; then
-      echo "⚠️ $(basename "$f") 仍写死字面量 $VER —— 能过检，但建议改读常量"
+      echo "⚠️ $(basename "$f") 仍写死字面量 ${VER} —— 能过检，但建议改读常量"
     else
       echo "❌ $(basename "$f") 既没引用 APP_VERSION_NAME 也没有当前版本号"
       fail=1

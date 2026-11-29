@@ -85,10 +85,7 @@ export struct ProfilePage {
   @State loading: boolean = false;
   @State finished: boolean = false;
   @State isRefreshing: boolean = false;
-  // 刷新指示器显隐（fix-refresh-false-show 后仅留档）：Drag/OverDrag 在普通滚动回弹时
-  // 也会误上报，已不参与覆盖层显隐（见 refreshIndicatorOverlay 注释）；保留状态与
-  // onStateChange 回写以便后续需要区分拉拽阶段时复用。
-  @State refreshIndicatorVisible: boolean = false;
+  
   @State error: string = '';
   @State ready: boolean = false;
   // 资料区入场动效（资料区已在标题栏内渲染）：由本页在真正进入「我的」页时置位
@@ -103,6 +100,9 @@ export struct ProfilePage {
   // 它若只有几十 vp，列表总高骤降 → 滚动位被钳死且回不来 = 「点分段栏画面跳一下」。
   // ListItem 里 constraintSize minHeight 写 '100%' 实测不生效，必须给具体值（§7.6.25）。
   @Prop viewportMinHeightVp: number = 0;
+  // 分享面板关闭通知（复制链接/复制文案/系统分享/点外/返回键任一关闭路径，幂等可重复调用）：
+  // Index 据此把标题栏分享钮从第二形态反向复位（形态持久到面板关闭，design §5.3）。
+  onShareSheetClosed?: () => void = undefined;
   // 资料卡实测高度（vp），由资料卡 ListItem 的 onAreaChange 写入。首帧为 0 时撑底计算偏大
   // （呈现同旧版偏下），回调后即时修正。用于把空态/加载态撑底高度从整屏高收敛为
   // 可视内容区高（见 emptyStateMinHeightVp / feedBody 注释）。
@@ -162,6 +162,11 @@ export struct ProfilePage {
     // 由 ProfileShareSheet 自身提供卡片背景与圆角
     customStyle: true,
     autoCancel: true,
+    // 兜底：点外/返回键等非代码关闭路径也走到这里（代码 close 同样触发），
+    // 保证分享钮形态在任何关闭路径都复位一次（上层幂等）
+    onDidDisappear: (): void => {
+      this.onShareSheetClosed?.();
+    },
   });
 
   aboutToAppear(): void {
@@ -486,6 +491,7 @@ export struct ProfilePage {
       safeShowToast(this.getUIContext(), { message: '复制失败，请重试' });
     }
     this.profileShareController.close();
+    this.onShareSheetClosed?.();
   }
 
   private copyProfileShareText(): void {
@@ -496,10 +502,12 @@ export struct ProfilePage {
       safeShowToast(this.getUIContext(), { message: '复制失败，请重试' });
     }
     this.profileShareController.close();
+    this.onShareSheetClosed?.();
   }
 
   private async systemShareProfile(): Promise<void> {
     this.profileShareController.close();
+    this.onShareSheetClosed?.();
     safeShowToast(this.getUIContext(), { message: '正在准备分享…' });
     try {
       await shareProfileToSystem(this.getUIContext(), this.user.nickname ?? '', this.user.id ?? 0);
@@ -629,12 +637,11 @@ export struct ProfilePage {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
-        Image(resolveActionIcon('chevronRight'))
-          .width(IconTokens.small)
-          .height(IconTokens.small)
+        SymbolGlyph(resolveActionIcon('chevronRight'))
+          .fontSize(IconTokens.small)
           // tertiary（浅 #69696E / 深 #97979E 对卡片底 5.10:1 / 5.74:1）：可操作箭头不能低于 3:1 图形下限，
           // 之前 icon + opacity(0.55) 在浅色实际只有 2.96:1（等于把可点行的入口抹掉了）。
-          .fillColor(ColorTokens.tertiary)
+          .fontColor([ColorTokens.tertiary])
       }
       .width('100%')
       .height(56)
@@ -665,9 +672,9 @@ export struct ProfilePage {
   // 纵向落在分段栏（及可选的「我收藏」子分段）之下的内容区顶部 —— 下拉刷新露出的
   // 正是这一条，符合刷新头跟随顶部的交互惯例。
   // 显隐修复（fix-refresh-false-show）：只由 isRefreshing（$$ 双向绑定的真正刷新态）驱动。
-  // 旧逻辑叠加 refreshIndicatorVisible（onStateChange 的 Drag/OverDrag 驱动）——普通滚动回弹/
+  // 旧逻辑曾叠加 onStateChange 的 Drag/OverDrag 驱动状态——普通滚动回弹/
   // 惯性越顶时 Refresh 也会上报 Drag（不Refresh 无关），把「刷新中…」在普通下滚时带亮
-  // （真机偶现；MessagePage 同款问题已定论同修：msgRefreshBuilder 只认真正刷新态）。
+  // （真机偶现；MessagePage 同款问题已定论同修：只认真正刷新态）。
   @Builder
   refreshIndicatorOverlay(): void {
     Row({ space: SpaceTokens.inline }) {
@@ -766,7 +773,7 @@ export struct ProfilePage {
   loginGate(seg: number): void {
     Column() {
       EmptyState({
-        icon: resolveActionIcon('lock'),
+        iconSymbol: resolveActionIcon('lock'),
         title: this.loginPromptTitle(seg),
         message: '登录后你的发布、收藏、赞过与评论都会汇总在这里',
         actionLabel: '登录',
@@ -794,9 +801,18 @@ export struct ProfilePage {
   // 屏幕底。必须外层直接 .height(定值)，内层 100% 才会解析为该值、文案居中于可视内容区。
   // 列表总高 ≈ topInset + 资料卡 + 分段行 + 本值 ≈ 视口高，切段防钳死语义（总高 ≥ 视口高）不回退。
   private emptyStateHeightVp(): number {
+    // 四个主分段统一用「我收藏→帖子」基准口径（不因子分段行扣减）：收藏分段虽多一行
+    // 子分段栏，但为 UI 协调所有分段空态纵向中心保持一致（2026-11-26 用户拍板）；
+    // 子分段行的下压由 emptyStateVerticalOffsetVp 的绘制偏移抵消。
     return Math.max(160, this.viewportMinHeightVp - this.topInset - this.heroMeasuredVp
-      - PROFILE_SEG_ROW_HEIGHT
-      - (this.tabIdx === 1 ? LayoutTokens.segmentedHeight + 2 * SpaceTokens.xs : 0));
+      - PROFILE_SEG_ROW_HEIGHT);
+  }
+
+  // 收藏分段（主分段=1）多一行子分段栏：空态/加载态定高仍用基准，内容整体上移该行高
+  // 以抵消下压，使四个主分段空态提示信息的纵向中心完全一致（offset 只影响绘制、不改
+  // 布局流，列表总高口径不变）。
+  private emptyStateVerticalOffsetVp(): number {
+    return this.tabIdx === 1 ? -(LayoutTokens.segmentedHeight + 2 * SpaceTokens.xs) : 0;
   }
 
   @Builder
@@ -818,6 +834,10 @@ export struct ProfilePage {
       }
       .width('100%')
       .height(this.emptyStateHeightVp())
+      .offset({ y: this.emptyStateVerticalOffsetVp() })
+      // offset 让绘制上浮对齐纵向中心，命中区一并上浮——这里必须放行命中穿透，
+      // 否则透明容器会盖住上方子分段栏把「帖子/收藏夹」点击吃掉（2026-11-26 实锤）。
+      .hitTestBehavior(HitTestMode.Transparent)
       .padding({ top: SpaceTokens.xl, bottom: SpaceTokens.xl })
     } else if (this.pagePostsOf(this.tabIdx).length === 0) {
       Column() {
@@ -844,6 +864,11 @@ export struct ProfilePage {
       // 切段防钳死语义（总高 ≥ 视口高）不回退。EmptyState 内部结构（icon 44vp/headline
       // 行高/callout 行高/item 间距）变化时需同步核对 92。
       .padding({ top: SpaceTokens.xl, bottom: SpaceTokens.xl + 92 + barBottomReserve() })
+      // 收藏分段上移子分段行高：四个主分段空态提示信息纵向中心完全一致（2026-11-26）
+      .offset({ y: this.emptyStateVerticalOffsetVp() })
+      // offset 让绘制上浮对齐纵向中心，命中区一并上浮——这里必须放行命中穿透，
+      // 否则透明容器会盖住上方子分段栏把「帖子/收藏夹」点击吃掉（2026-11-26 实锤）。
+      .hitTestBehavior(HitTestMode.Transparent)
     } else {
       // refreshing 走 $$ 双向绑定（对齐 HomeTab.ets:836）：单向表达式会让内部手势态与外部
       // 变量不同源，「刷新中…」常驻收不回。onRefreshing 里不能再手动置 true。
@@ -891,20 +916,44 @@ export struct ProfilePage {
   folderListBody(): void {
     Column({ space: SpaceTokens.sm }) {
       if (!this.foldersReady) {
-        Row({ space: SpaceTokens.inline }) {
-          LoadingProgress().width(IconTokens.compact).height(IconTokens.compact)
-          Text('加载中…')
-            .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-            .fontColor(ColorTokens.secondary)
+        // 与主分段加载/空态同口径：外层定高（可视内容区高，emptyStateHeightVp 已含收藏
+        // 子分段行扣减）+ 居中，纵向位置与「我收藏→帖子」空态基准一致（2026-11-26 统一）。
+        Column() {
+          Row({ space: SpaceTokens.inline }) {
+            LoadingProgress().width(IconTokens.compact).height(IconTokens.compact)
+            Text('加载中…')
+              .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
+              .fontColor(ColorTokens.secondary)
+          }
         }
-        .width('100%').justifyContent(FlexAlign.Center).padding({ top: SpaceTokens.xl })
+        .width('100%')
+        .height(this.emptyStateHeightVp())
+        .justifyContent(FlexAlign.Center)
+        .offset({ y: this.emptyStateVerticalOffsetVp() })
+        // offset 让绘制上浮对齐纵向中心，命中区一并上浮——这里必须放行命中穿透，
+        // 否则透明容器会盖住上方子分段栏把「帖子/收藏夹」点击吃掉（2026-11-26 实锤）。
+        .hitTestBehavior(HitTestMode.Transparent)
       } else if (this.folders.length === 0) {
-        Text('还没有收藏夹\n收藏帖子时可创建收藏夹')
-          .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-          .fontColor(ColorTokens.secondary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .padding({ top: SpaceTokens.xl })
+        // 收藏夹空态改走 EmptyState 共享组件（与「我的」其他分段空态同源）：放大镜图标
+        //（默认 empty_search）+ headline 主文案 + callout 子文案三件套——原先手写单个
+        // Text 两行 \n 挤 callout 单档且无图标，与标准空态不一致（2026-11-26 用户实报）。
+        // 与主分段空态同口径（基准=我收藏→帖子空态）：定高可视区 + justifyContent 居中，
+        // padding 锚定 message 中心 = 可视内容区中心（92 = EmptyState 组合高 − message
+        // 行高，口径见主分段空态分支注释；barBottomReserve 让开悬浮底栏）。
+        Column() {
+          EmptyState({
+            title: '还没有收藏夹',
+            message: '收藏帖子时可创建收藏夹',
+          })
+        }
+        .width('100%')
+        .height(this.emptyStateHeightVp())
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: SpaceTokens.xl, bottom: SpaceTokens.xl + 92 + barBottomReserve() })
+        .offset({ y: this.emptyStateVerticalOffsetVp() })
+        // offset 让绘制上浮对齐纵向中心，命中区一并上浮——这里必须放行命中穿透，
+        // 否则透明容器会盖住上方子分段栏把「帖子/收藏夹」点击吃掉（2026-11-26 实锤）。
+        .hitTestBehavior(HitTestMode.Transparent)
       } else {
         Text('共 ' + this.folders.length + ' 个收藏夹')
           .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
@@ -1030,11 +1079,7 @@ export struct ProfilePage {
         this.loadMore();
       })
     }
-    .onStateChange((state: RefreshStatus) => {
-      // 拉拽/刷新全程显示指示器；空闲与完成回弹隐藏
-      this.refreshIndicatorVisible = state === RefreshStatus.Drag
-        || state === RefreshStatus.OverDrag || state === RefreshStatus.Refresh;
-    })
+
     .onRefreshing(() => {
       this.refresh().finally(() => {
         this.isRefreshing = false;

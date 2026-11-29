@@ -15,7 +15,7 @@ import { ListResult, listAdminReports, resolveTargetReports, banUser, unbanUser,
 import { safeShowToast } from '../utils/toast';
 import { timeAgo } from '../utils/format';
 import { buildPageTransition } from '../utils/styles';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { openPostDetail, openUserProfile } from '../utils/nav';
 import { bottomNavInset } from '../utils/cardTokens';
 import { Avatar } from '../design/components/Avatar';
@@ -32,8 +32,8 @@ import type {
   SystemMaterialParams,
   BottomBuilderParams,
 } from '@kit.UIDesignKit';
-import { ComponentContent, LengthMetrics } from '@kit.ArkUI';
-import { GlassTitleRow } from '../design/components/HdsGlassBackSurface';
+import { ComponentContent, SymbolGlyphModifier, LengthMetrics } from '@kit.ArkUI';
+import { GlassTitleRow, HDS_MINI_BAR_ROW_VP } from '../design/components/HdsGlassBackSurface';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
 import { requestSystemBarRefresh } from '../utils/systemBar';
 import { BaseCard } from '../design/components/BaseCard';
@@ -445,10 +445,16 @@ export struct ReportAdminPage {
   // 刷新时按服务端返回的 authorBanned 重新对齐
   @State bannedAuthorIds: number[] = [];
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
-  // 标题栏内容实测高度（内容驱动）：到齐前用 titleBarEstimate() 兜底，避免首帧标题栏与内容错位
-  @State titleBarContentHeight: number = 0;
   // 模糊出图开关（IMMERSIVE 变体门控，绝对偏移驱动）
   @State reportBarScrolled: boolean = false;
+  // 返回圆钮形态动画（design §3.4 两段窗口）：chevron_left ↔ chevron_left_circle（各 420ms），
+  // 点击锁跨正反两段，返回延后 260ms
+  @State backAnimActive: boolean = false;
+  @State backMorph: boolean = false;
+  private backTapLocked: boolean = false;
+  private backNavTimer: number = 0;
+  private backForwardTimer: number = 0;
+  private backReverseTimer: number = 0;
   // 列表滚动源（bindToScrollable 驱动渐变模糊）
   private reportScroller: Scroller = new Scroller();
   // 请求序号：过期响应整体丢弃（与 974f859 的 HomeTab 同方案）。
@@ -478,6 +484,22 @@ export struct ReportAdminPage {
       return;
     }
     this.load(true);
+  }
+
+  // 形态动画定时器：销毁后回调不再写已销毁实例的状态
+  aboutToDisappear(): void {
+    if (this.backNavTimer !== 0) {
+      clearTimeout(this.backNavTimer);
+      this.backNavTimer = 0;
+    }
+    if (this.backForwardTimer !== 0) {
+      clearTimeout(this.backForwardTimer);
+      this.backForwardTimer = 0;
+    }
+    if (this.backReverseTimer !== 0) {
+      clearTimeout(this.backReverseTimer);
+      this.backReverseTimer = 0;
+    }
   }
 
   private currentStatus(): 'pending' | 'resolved' | 'dismissed' | undefined {
@@ -594,6 +616,11 @@ export struct ReportAdminPage {
     if (this.isRefreshing) {
       return;
     }
+    this.beginRefresh();
+  }
+
+  // 下拉入口：组件侧已在 header 收回时把刷新态置 true，这里不做守卫
+  private beginRefresh(): void {
     this.isRefreshing = true;
     this.page = 1;
     this.finished = false;
@@ -1000,16 +1027,6 @@ export struct ReportAdminPage {
   private static readonly SEG_BARS_COLUMN_H: number = LayoutTokens.segmentBarTopRoom
     + LayoutTokens.segmentBarHeight * 2 + SpaceTokens.sm + LayoutTokens.segmentBarShadowRoom;
 
-  // 标题栏首帧估算：与 Builder 行结构同源（状态栏 + 导航行），实测回写后不再使用
-  // （双分段栏已移出标题栏，见 pageTitleBar 注释）
-  private titleBarEstimate(): number {
-    const navRow: number = SpaceTokens.sm + LayoutTokens.minTouchTarget + SpaceTokens.sm;
-    return this.statusBarHeight + navRow;
-  }
-
-  private titleBarHeight(): number {
-    return this.titleBarContentHeight > 0 ? this.titleBarContentHeight : this.titleBarEstimate();
-  }
 
   // 标题栏：导航行（标题 + 操作按钮）驻 stackBuilder；双分段栏 2026-11-22 搬回
   // bottomBuilder（见 segBars/reportTitleBarOptions——uiMaterial 只在标题栏子树出图）。
@@ -1017,10 +1034,10 @@ export struct ReportAdminPage {
   // 内容区不再补 statusBarHeight），实测高度供列表让位使用。
   @Builder
   pageTitleBar(): void {
+    // 裸用 GlassTitleRow（与其他页一致）：MINI 槽 56 内承载，不手写 padding——
+    // 此前 xs+sm 双层 padding 把 stackBuilder 内容撑到 72vp，实测让位随之多算 16vp，
+    // 即「信息与分段栏之间间隙过大」（2026-11-29）。
     Column() {
-      // 导航行：标题 + 操作按钮（删除，或选择态的取消/全选/删除选中）；返回键交官方 backIcon。
-      // 手写 Stack 迁 GlassTitleRow 共享组件（窗口中心对齐 + 双侧 64vp 让位 + actions 层
-      // 命中修正由组件内置，serif 档与本页原 titleSerif 手写配置逐字等价）。
       GlassTitleRow({
         title: '举报中心',
         serif: true,
@@ -1028,16 +1045,7 @@ export struct ReportAdminPage {
         actions: (): void => { this.adminTitleActions(); },
       })
       .width('100%')
-      .padding({ top: SpaceTokens.sm, bottom: SpaceTokens.sm })
     }
-    .width('100%')
-    .padding({ top: SpaceTokens.xs })
-    .onAreaChange((_old: Area, area: Area): void => {
-      const h: number = parseFloat(String(area.height));
-      if (h > 0 && Math.abs(h - this.titleBarContentHeight) > 0.5) {
-        this.titleBarContentHeight = h;
-      }
-    })
   }
 
   // 标题行右侧动作分流（选择态/常规态）——供 GlassTitleRow actions 槽引用
@@ -1385,10 +1393,9 @@ export struct ReportAdminPage {
   @Builder
   selectMark(g: ReportGroup): void {
     if (this.isSelected(g)) {
-      Image(resolveActionIcon('check'))
-        .width(18)
-        .height(18)
-        .fillColor(ColorTokens.brand)
+      SymbolGlyph(resolveActionIcon('check'))
+        .fontSize(18)
+        .fontColor([ColorTokens.brand])
     } else {
       Column()
         .width(18)
@@ -1526,6 +1533,9 @@ export struct ReportAdminPage {
         .fontFamily(TypeTokens.fontFamily)
         .fontColor(ColorTokens.secondary)
     }
+    .opacity(this.isRefreshing ? 1 : 0)
+    .hitTestBehavior(this.isRefreshing ? HitTestMode.Default : HitTestMode.None)
+    .offset({ y: this.reportListInset() + SpaceTokens.sm })
   }
 
   // 加载中 / 空 / 错误三种「内容不足一屏」的状态要在视口里垂直居中
@@ -1553,13 +1563,14 @@ export struct ReportAdminPage {
       this.loadingState()
     } else if (this.forbidden) {
       EmptyState({
-        icon: resolveActionIcon('lock'),
+        iconSymbol: resolveActionIcon('lock'),
         title: '无管理员权限',
         message: '请用管理员账号登录后查看举报中心',
       })
     } else if (this.groups.length === 0) {
       EmptyState({
-        icon: this.error.length > 0 ? resolveActionIcon('warning') : resolveActionIcon('inbox'),
+        icon: resolveActionIcon('inbox'),
+        iconSymbol: this.error.length > 0 ? resolveActionIcon('warning') : undefined,
         title: this.error.length > 0 ? '加载失败' : '这里还没有记录',
         message: this.error.length > 0 ? this.error : '新的举报会自动同步到这里与飞书群',
         actionLabel: '刷新',
@@ -1578,9 +1589,10 @@ export struct ReportAdminPage {
   }
 
 
-  // 穿底让位：状态栏 + stackBuilder 实测高 + bottomBuilder 双分段列（2026-11-22 搬回标题栏）
+  // 穿底让位：状态栏 + MINI 导航行 56（全站口径）+ bottomBuilder 双分段列 130。
+  // 此前按 stackBuilder 实测高（手写 padding 撑到 72）多算 16vp，即分段栏与信息列表间隙过大。
   private reportListInset(): number {
-    return this.statusBarHeight + this.titleBarHeight() + ReportAdminPage.SEG_BARS_COLUMN_H;
+    return this.statusBarHeight + HDS_MINI_BAR_ROW_VP + ReportAdminPage.SEG_BARS_COLUMN_H;
   }
 
   // 滚动态 → 模糊出图开关 + 系统栏补设（绝对偏移，§36/竞速同款）
@@ -1624,9 +1636,33 @@ export struct ReportAdminPage {
       } as SystemMaterialParams;
     }
     const backContent: HdsNavigationIconOptions = {
-      icon: resolveActionIcon('back'),
+      // 形态变化：chevron_left → chevron_left_circle（C-ICON-MORPH@1 back 配对）。
+      // 官方槽无 if 分支：morph 驱动 icon 换资源、animActive 只作 Replace 开关；
+      // 420ms 仅切 morph（窗口内重建播放反向），840ms 才关 animActive。
+      icon: new SymbolGlyphModifier(
+        this.backMorph ? resolveActionIconMorph('back') : resolveActionIcon('back'))
+        .fontSize(24).fontColor([ColorTokens.primary])
+        .symbolEffect(new ReplaceSymbolEffect(), this.backAnimActive),
       label: '返回',
-      action: (): void => { this.getUIContext().getRouter().back(); },
+      action: (): void => {
+        // 防连点：只认第一次，避免重复 back 与动画叠加
+        if (this.backTapLocked) {
+          return;
+        }
+        this.backTapLocked = true;
+        this.backMorph = true;
+        this.backAnimActive = true;
+        this.backNavTimer = setTimeout((): void => {
+          this.getUIContext().getRouter().back();
+        }, 260);
+        this.backForwardTimer = setTimeout((): void => {
+          this.backMorph = false;
+        }, 420);
+        this.backReverseTimer = setTimeout((): void => {
+          this.backAnimActive = false;
+          this.backTapLocked = false;
+        }, 840);
+      },
     };
     const backIcon: HdsNavigationBackButtonItemOptions = backContent;
     // ✅ 2026-11-22 双分段栏搬回 bottomBuilder（130vp = 顶净空14 + 两行40×2 + 间距8 + 底净空28，
@@ -1656,7 +1692,7 @@ export struct ReportAdminPage {
         // 站上栏级 EXQUISITE 材质与首页同源；内容区只剩列表三态。
         // 三态与列表统一包在 Refresh + Scroll 里：空态 / 错误态也能下拉刷新。
         // 全屏沉浸壳内列表一律用 Scroll（List/WaterFlow/Grid 的滚动终点会被底部非安全区钳制）。
-        Refresh({ refreshing: this.isRefreshing, builder: this.refreshBuilder }) {
+        Refresh({ refreshing: $$this.isRefreshing, builder: this.refreshBuilder }) {
           Scroll(this.reportScroller) {
             Column() {
               this.stateArea()
@@ -1680,7 +1716,7 @@ export struct ReportAdminPage {
             }
           })
         }
-        .onRefreshing((): void => { this.refresh(); })
+        .onRefreshing((): void => { this.beginRefresh(); })
         .layoutWeight(1)
         .width('100%')
       }

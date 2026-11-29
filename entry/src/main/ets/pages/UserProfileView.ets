@@ -22,9 +22,9 @@ import {
   HdsNavigationIconOptions,
   HdsNavigationMenuItemOptions,
 } from '@kit.UIDesignKit';
-import { ComponentContent } from '@kit.ArkUI';
+import { ComponentContent, SymbolGlyphModifier } from '@kit.ArkUI';
 import { ColorTokens } from '../design/tokens/color';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import {
   HDS_MINI_BAR_ROW_VP,
   buildPageTitleBarOptions,
@@ -41,7 +41,8 @@ const USER_PROFILE_MORE_ANCHOR_ID: string = 'userProfileMoreMenuAnchor';
 
 // 「更多」菜单项：图标 + 文案 + 文字色 + 动作（与帖子详情页 moreMenuBuilder 同构）
 interface ProfileMoreMenuItem {
-  icon: Resource;
+  // P1 图标官方库化：改 SymbolGlyphModifier 走 MenuItem 官方 symbolStartIcon 通道。
+  symbol: SymbolGlyphModifier;
   label: string;
   color: ResourceColor;
   action: () => void;
@@ -53,7 +54,7 @@ interface ProfileMoreMenuItem {
 function userProfileMoreMenuBuilder(items: ProfileMoreMenuItem[]): void {
   Menu() {
     ForEach(items, (item: ProfileMoreMenuItem, idx: number): void => {
-      MenuItem({ startIcon: item.icon, content: item.label })
+      MenuItem({ symbolStartIcon: item.symbol, content: item.label })
         .contentFontColor(item.color)
         .onClick((): void => { item.action(); });
     }, (item: ProfileMoreMenuItem, idx: number): string => `${idx}`)
@@ -120,6 +121,15 @@ export struct UserProfileView {
   @StorageProp('statusBarHeight') statusBarHeight: number = 0;
   // 「更多」系统 Menu 的 ComponentContent 载体（openMenu 需自行维护 content 以支持 update 换选项集）
   private profileMenuContent: ComponentContent<ProfileMoreMenuItem[]> | null = null;
+  // 官方圆钮形态动画（design §5.1 持久两态）：more ↔ more_fill——
+  // 点击即 morph 持久置第二形态（系统菜单打开中），animActive 只开 420ms 正向播放窗口；
+  // 菜单关闭（MenuOptions.onDidDisappear）才 morph 复位并开 420ms 反向窗口。弹层延后 260ms。
+  @State moreAnimActive: boolean = false;
+  @State moreMorph: boolean = false;
+  private moreTapLocked: boolean = false;
+  private moreNavTimer: number = 0;
+  private moreForwardTimer: number = 0;
+  private moreReverseTimer: number = 0;
   private profileEntranceTimer: number = 0;
   private followPulseTimer: number = 0;
   // 订阅帖子删除事件：该作者帖子被删除后，本页网格即时移除（不依赖刷新/重进）
@@ -141,6 +151,18 @@ export struct UserProfileView {
   aboutToDisappear(): void {
     this.unsubDeletion();
     this.profileMenuContent = null;
+    if (this.moreNavTimer !== 0) {
+      clearTimeout(this.moreNavTimer);
+      this.moreNavTimer = 0;
+    }
+    if (this.moreForwardTimer !== 0) {
+      clearTimeout(this.moreForwardTimer);
+      this.moreForwardTimer = 0;
+    }
+    if (this.moreReverseTimer !== 0) {
+      clearTimeout(this.moreReverseTimer);
+      this.moreReverseTimer = 0;
+    }
     if (this.profileEntranceTimer !== 0) {
       clearTimeout(this.profileEntranceTimer);
       this.profileEntranceTimer = 0;
@@ -403,9 +425,25 @@ export struct UserProfileView {
   private userProfileTitleBarOptions(): HdsNavigationTitleBarOptions {
     const moreItem: HdsNavigationMenuItemOptions = {
       content: {
-        icon: resolveActionIcon('more'),
+        // 形态变化：more → more_fill（C-ICON-MORPH@1 more 配对）。
+        // 持久两态（design §5.1）：点击即 morph 置第二形态并保持，animActive 只开 420ms 正向窗口；
+        // 系统菜单关闭（MenuOptions.onDidDisappear）才反向复位。
+        icon: new SymbolGlyphModifier(
+          this.moreMorph ? resolveActionIconMorph('more') : resolveActionIcon('more'))
+          .fontSize(24).fontColor([ColorTokens.primary])
+          .symbolEffect(new ReplaceSymbolEffect(), this.moreAnimActive),
         label: '更多操作',
-        action: (): void => { this.showUserProfileMoreActions(); },
+        action: (): void => {
+          // 防连点：菜单打开期间不再重复触发
+          if (this.moreTapLocked) {
+            return;
+          }
+          this.moreTapLocked = true;
+          this.startMoreMorph();
+          this.moreNavTimer = setTimeout((): void => {
+            this.showUserProfileMoreActions();
+          }, 260);
+        },
       } as HdsNavigationIconOptions,
     };
     return buildPageTitleBarOptions({
@@ -426,19 +464,19 @@ export struct UserProfileView {
   private showUserProfileMoreActions(): void {
     const items: ProfileMoreMenuItem[] = [
       {
-        icon: resolveActionIcon('lock'),
+        symbol: new SymbolGlyphModifier(resolveActionIcon('lock')).fontSize(24).fontColor([ColorTokens.primary]),
         label: this.profile.isBlocked === true ? '取消拉黑' : '拉黑该作者',
         color: ColorTokens.primary,
         action: (): void => { this.onBlockClick(); },
       },
       {
-        icon: resolveActionIcon('close'),
+        symbol: new SymbolGlyphModifier(resolveActionIcon('close')).fontSize(24).fontColor([ColorTokens.primary]),
         label: this.profile.isDisliked === true ? '取消不喜欢' : '不喜欢该作者',
         color: ColorTokens.primary,
         action: (): void => { this.onDislikeClick(); },
       },
       {
-        icon: resolveActionIcon('warning'),
+        symbol: new SymbolGlyphModifier(resolveActionIcon('warning')).fontSize(24).fontColor([ColorTokens.primary]),
         label: '举报该用户',
         color: ColorTokens.primary,
         action: (): void => { this.onReportClick(); },
@@ -457,6 +495,10 @@ export struct UserProfileView {
     // 低版本不传该字段，菜单退回系统默认底色，其余行为不变。
     const menuOptions: MenuOptions = {
       placement: Placement.BottomRight,
+      // 系统菜单关闭（选中项 / 点外 / 返回）→ 更多钮反向复位（design §5.3 菜单类复位信号）
+      onDidDisappear: (): void => {
+        this.resetMoreMorph();
+      },
     };
     if (isSystemMaterialActive()) {
       // SystemUiMaterial 是全局声明类型（= uiMaterial.Material），无需 import uiMaterial
@@ -469,8 +511,43 @@ export struct UserProfileView {
     uiContext.getPromptAction()
       .openMenu(this.profileMenuContent, { id: USER_PROFILE_MORE_ANCHOR_ID }, menuOptions)
       .catch((): void => {
-        // 无有效 target 等异常：无操作
+        // 无有效 target 等异常：菜单未弹出 → 立即复位，避免停在第二形态
+        this.resetMoreMorph();
       });
+  }
+
+  // 更多钮正向段：morph 持久置第二形态，animActive 只开 420ms 播放窗口（菜单保持期间关闭）
+  private startMoreMorph(): void {
+    if (this.moreForwardTimer !== 0) {
+      clearTimeout(this.moreForwardTimer);
+    }
+    this.moreMorph = true;
+    this.moreAnimActive = true;
+    this.moreForwardTimer = setTimeout((): void => {
+      this.moreAnimActive = false;
+      this.moreForwardTimer = 0;
+    }, 420);
+  }
+
+  // 更多钮反向段：系统菜单关闭后复位基础形态，窗口内重建播放反向动画，420ms 后解锁
+  private resetMoreMorph(): void {
+    if (this.moreForwardTimer !== 0) {
+      clearTimeout(this.moreForwardTimer);
+      this.moreForwardTimer = 0;
+    }
+    if (!this.moreMorph) {
+      return;
+    }
+    if (this.moreReverseTimer !== 0) {
+      clearTimeout(this.moreReverseTimer);
+    }
+    this.moreMorph = false;
+    this.moreAnimActive = true;
+    this.moreReverseTimer = setTimeout((): void => {
+      this.moreAnimActive = false;
+      this.moreTapLocked = false;
+      this.moreReverseTimer = 0;
+    }, 420);
   }
 
   // 列表首项要让开的整条标题栏（状态栏 + 56vp 行高）
@@ -739,10 +816,15 @@ export struct UserProfileView {
 
   @Builder
   refreshBuilder(): void {
+    // 显隐走属性级 opacity（builder 内容常驻，禁止 if 包裹，否则指示区塌陷）；
+    // 穿底页内容从窗口原点起，需 offset 让开标题栏才可见。
     Row({ space: 8 }) {
       LoadingProgress().width(20).height(20);
       Text('刷新中…').fontSize(12).fontFamily($r('app.string.font_family')).fontColor($r('app.color.text_secondary'));
     }
+    .opacity(this.isRefreshing ? 1 : 0)
+    .hitTestBehavior(this.isRefreshing ? HitTestMode.Default : HitTestMode.None)
+    .offset({ y: this.userProfileListInset() + SpaceTokens.sm })
   }
 
   build() {

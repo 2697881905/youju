@@ -4,10 +4,11 @@ import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
 import { buildPageTitleBarOptions, GlassTitleRow, GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
 import { EmptyState } from '../design/components/EmptyState';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { listCollections, createCollection, updateCollection, deleteCollection, resolveDisplayImageUrl } from '../services/api';
 import { CollectionItem } from '../models/types';
 import { safeShowToast } from '../utils/toast';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 import { FolderNameDialog } from '../components/FolderNameDialog';
 import { Pressable } from '../design/motion/Pressable';
 import { ColorTokens } from '../design/tokens/color';
@@ -59,6 +60,19 @@ export struct CollectionPage {
   // 非 null 表示重命名，null 表示新建
   private editing: CollectionItem | null = null;
 
+  // 行尾「更多」持久两态：菜单打开期间保持实心形态，菜单关闭后才反向复位。
+  @State moreMorphId: number = -1;
+  @State moreAnimId: number = -1;
+  // 返回信号（本页 onPageShow 自增）：页面返回时兜底复位。
+  @StorageLink('navReturnSignal') @Watch('onNavReturn') navReturnSignal: number = 0;
+  // 点击锁：连续点只认第一次，防重复菜单与动画叠加。
+  private moreTapLocked: boolean = false;
+  private moreAnimTimer: number = -1;
+  private moreReturnTimer: number = -1;
+  private moreReverseTimer: number = -1;
+  // 菜单延迟一档，先让形态变化可见。
+  private moreActionTimer: number = -1;
+
   aboutToAppear(): void {
     if (getUserId() === 0) {
       this.getUIContext().getRouter().replaceUrl({ url: 'pages/LoginPage' });
@@ -67,8 +81,106 @@ export struct CollectionPage {
     this.load();
   }
 
+  // ⚠️ 必须在 onPageHide（离开/返回时）发——放在 onPageShow（进入页时）会让宿主 Index
+  // 在不可见期间消费掉复位与反向动画，返回时就看不到反向过渡。
+  onPageHide(): void {
+    bumpNavReturnSignal();
+  }
+
+  private onNavReturn(): void {
+    // 从二级页返回：转场结束后再切形态，让反向 Replace 在页面可见时播放。
+    if (this.moreReturnTimer >= 0) {
+      clearTimeout(this.moreReturnTimer);
+    }
+    this.moreReturnTimer = setTimeout((): void => {
+      this.moreReturnTimer = -1;
+      this.resetMoreMorph();
+    }, 320);
+  }
+
   aboutToDisappear(): void {
     this.nameModal.close();
+    if (this.moreAnimTimer >= 0) {
+      clearTimeout(this.moreAnimTimer);
+      this.moreAnimTimer = -1;
+    }
+    if (this.moreReturnTimer >= 0) {
+      clearTimeout(this.moreReturnTimer);
+      this.moreReturnTimer = -1;
+    }
+    if (this.moreReverseTimer >= 0) {
+      clearTimeout(this.moreReverseTimer);
+      this.moreReverseTimer = -1;
+    }
+    if (this.moreActionTimer >= 0) {
+      clearTimeout(this.moreActionTimer);
+      this.moreActionTimer = -1;
+    }
+    this.moreMorphId = -1;
+    this.moreAnimId = -1;
+    this.moreTapLocked = false;
+  }
+
+  private playMoreAnim(id: number): void {
+    if (this.moreAnimTimer >= 0) {
+      clearTimeout(this.moreAnimTimer);
+    }
+    if (this.moreReverseTimer >= 0) {
+      clearTimeout(this.moreReverseTimer);
+    }
+    this.moreMorphId = id;
+    this.moreAnimId = id;
+    this.moreAnimTimer = setTimeout((): void => {
+      this.moreAnimTimer = -1;
+      // 形态保持：这里只关闭正向播放窗口，不复位 morph。
+      this.moreAnimId = -1;
+    }, 420);
+  }
+
+  // 菜单关闭（选重命名/删除、点外取消）后反向复位：窗口保持、切回基础形态再播一次 Replace。
+  private resetMoreMorph(): void {
+    const id: number = this.moreMorphId;
+    if (id < 0) {
+      return;
+    }
+    this.moreMorphId = -1;
+    this.moreAnimId = id;
+    if (this.moreReverseTimer >= 0) {
+      clearTimeout(this.moreReverseTimer);
+    }
+    this.moreReverseTimer = setTimeout((): void => {
+      this.moreReverseTimer = -1;
+      this.moreAnimId = -1;
+      this.moreTapLocked = false;
+    }, 420);
+  }
+
+  private handleMoreTap(item: CollectionItem): void {
+    if (this.moreTapLocked) {
+      return;
+    }
+    this.moreTapLocked = true;
+    this.playMoreAnim(item.id);
+    if (this.moreActionTimer >= 0) {
+      clearTimeout(this.moreActionTimer);
+    }
+    this.moreActionTimer = setTimeout((): void => {
+      this.moreActionTimer = -1;
+      this.getUIContext().showAlertDialog({
+        title: '合集操作',
+        message: '',
+        primaryButton: {
+          value: '重命名',
+          action: (): void => { this.resetMoreMorph(); this.openNameDialog(item); },
+        },
+        secondaryButton: {
+          value: '删除合集',
+          fontColor: $r('app.color.semantic_red'),
+          action: (): void => { this.resetMoreMorph(); this.confirmDelete(item); },
+        },
+        cancel: (): void => { this.resetMoreMorph(); },
+      });
+    }, 260);
   }
 
   private async load(): Promise<void> {
@@ -165,21 +277,22 @@ export struct CollectionPage {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      Text('⋯')
-        .fontSize(18).fontFamily($r('app.string.font_family')).fontColor(ColorTokens.secondary)
-        .width(32).textAlign(TextAlign.Center)
-        .onClick(() => {
-          this.getUIContext().showAlertDialog({
-            title: '合集操作',
-            message: '',
-            primaryButton: { value: '重命名', action: (): void => { this.openNameDialog(item); } },
-            secondaryButton: {
-              value: '删除合集',
-              fontColor: $r('app.color.semantic_red'),
-              action: (): void => { this.confirmDelete(item); },
-            },
+      if (this.moreAnimId === item.id) {
+        SymbolGlyph(this.moreMorphId === item.id ? resolveActionIconMorph('more') : resolveActionIcon('more'))
+          .fontSize(18).fontColor([ColorTokens.secondary])
+          .width(32)
+          .symbolEffect(new ReplaceSymbolEffect(), true)
+          .onClick(() => {
+            this.handleMoreTap(item);
           });
-        });
+      } else {
+        SymbolGlyph(this.moreMorphId === item.id ? resolveActionIconMorph('more') : resolveActionIcon('more'))
+          .fontSize(18).fontColor([ColorTokens.secondary])
+          .width(32)
+          .onClick(() => {
+            this.handleMoreTap(item);
+          });
+      }
     }
     .width('100%')
     .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: SpaceTokens.sm, bottom: SpaceTokens.sm })

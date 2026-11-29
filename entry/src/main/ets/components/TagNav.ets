@@ -44,7 +44,8 @@ export struct TagNav {
   @Link zoneIndex: number;
   // 下拉展开态：由宿主共享 —— 标题栏 chip 与系统菜单弹层靠它同步开合
   // （bindMenu 走 isShow 受控 + options.onDisappear 回写）。
-  @Link dropdownVisible: boolean;
+  // 开合两向都要播放箭头替换动画，所以挂在 @Watch 上统一响应（含点外关闭/选中项关闭）。
+  @Link @Watch('onDropdownVisibleChanged') dropdownVisible: boolean;
   // 首页紧凑模式仅压缩视觉尺寸，Pressable 仍保持 44vp 触控热区。
   @Prop compact: boolean = false;
   @Prop glass: boolean = false;
@@ -62,6 +63,51 @@ export struct TagNav {
   // （DropdownChipImmersiveMaterialModifier：REGULAR + interactive + lightEffect + 投影）。
   // 不用 TopButtonMaterialModifier（那份关投影，是给窄行裁切场景的）。
   private chipMaterialModifier: DropdownChipImmersiveMaterialModifier = new DropdownChipImmersiveMaterialModifier();
+
+  // 下拉箭头替换动画的播放窗口：isActive 只作窗口（播一次即复位）。
+  @State dropdownAnimActive: boolean = false;
+  // 点击锁：连续点只认第一次，防开合状态来回闪。
+  private dropdownTapLocked: boolean = false;
+  private dropdownForwardTimer: number = -1;
+  private dropdownReverseTimer: number = -1;
+
+  aboutToDisappear(): void {
+    if (this.dropdownForwardTimer >= 0) {
+      clearTimeout(this.dropdownForwardTimer);
+      this.dropdownForwardTimer = -1;
+    }
+    if (this.dropdownReverseTimer >= 0) {
+      clearTimeout(this.dropdownReverseTimer);
+      this.dropdownReverseTimer = -1;
+    }
+    this.dropdownAnimActive = false;
+    this.dropdownTapLocked = false;
+  }
+
+  // 箭头是持久两态（开=chevronUp / 关=chevronDown，互为对方）：每次开合本身就是一次形态变化，
+  // 由 if 分支重建 + Replace 播放；窗口拆两段只为覆盖关闭方向（反向回到基础形态）的动画，
+  // 正向段结束即解锁，避免 840ms 内点 chip 关不掉菜单。
+  private playDropdownAnim(): void {
+    if (this.dropdownForwardTimer >= 0) {
+      clearTimeout(this.dropdownForwardTimer);
+    }
+    if (this.dropdownReverseTimer >= 0) {
+      clearTimeout(this.dropdownReverseTimer);
+    }
+    this.dropdownAnimActive = true;
+    this.dropdownTapLocked = false;
+    this.dropdownForwardTimer = setTimeout((): void => {
+      this.dropdownForwardTimer = -1;
+      this.dropdownReverseTimer = setTimeout((): void => {
+        this.dropdownReverseTimer = -1;
+        this.dropdownAnimActive = false;
+      }, 420);
+    }, 420);
+  }
+
+  private onDropdownVisibleChanged(): void {
+    this.playDropdownAnim();
+  }
 
   private chipItems(): ChipItem[] {
     return this.tags.map((tag: Tag): ChipItem => {
@@ -148,7 +194,13 @@ export struct TagNav {
         Pressable({
           visualHeight: LayoutTokens.segmentedHeight,
           touchTargetHeight: LayoutTokens.minTouchTarget,
-          action: () => { this.setDropdownVisible(!this.dropdownVisible); },
+          action: () => {
+            if (this.dropdownTapLocked) {
+              return;
+            }
+            this.dropdownTapLocked = true;
+            this.setDropdownVisible(!this.dropdownVisible);
+          },
         }) {
           Row({ space: this.dropdownOnly ? SpaceTokens.xs : SpaceTokens.none }) {
             if (this.dropdownOnly) {
@@ -157,10 +209,16 @@ export struct TagNav {
                 .fontFamily(TypeTokens.fontFamily)
                 .fontColor(this.lightContent ? Color.White : ColorTokens.primary)
             }
-            Image(resolveActionIcon('chevronDown'))
-              .width(IconTokens.compact)
-              .height(IconTokens.compact)
-              .fillColor(this.lightContent ? Color.White : ColorTokens.icon)
+            if (this.dropdownAnimActive) {
+              SymbolGlyph(this.dropdownVisible ? resolveActionIcon('chevronUp') : resolveActionIcon('chevronDown'))
+                .fontSize(IconTokens.compact)
+                .fontColor([this.lightContent ? Color.White : ColorTokens.icon])
+                .symbolEffect(new ReplaceSymbolEffect(), true)
+            } else {
+              SymbolGlyph(this.dropdownVisible ? resolveActionIcon('chevronUp') : resolveActionIcon('chevronDown'))
+                .fontSize(IconTokens.compact)
+                .fontColor([this.lightContent ? Color.White : ColorTokens.icon])
+            }
           }
           .width(this.dropdownOnly ? 88 : LayoutTokens.minTouchTarget)
           .height(LayoutTokens.segmentedHeight)
@@ -213,7 +271,8 @@ export struct TagNav {
             left: this.dropdownOnly ? SpaceTokens.none : SpaceTokens.xs,
             right: this.dropdownOnly ? SpaceTokens.none : SpaceTokens.xs,
           })
-          .padding({ bottom: this.compact ? SpaceTokens.xs : SpaceTokens.sm })
+          // 不再加底部 padding：Column 固定 36 高时底 padding 会把内容盒压到 32，
+          // 内层 36 chip 顶对齐 → 整个 chip 上移 2vp，与同排分段栏（40 轨道）纵向错位。
           .backgroundBlurStyle(GlassBlurStyle.Floating)
           .backgroundColor(isImmersiveLightSenseSupported() ? Color.Transparent : ColorTokens.barSurface)
           .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
@@ -229,7 +288,7 @@ export struct TagNav {
           left: this.dropdownOnly ? SpaceTokens.none : SpaceTokens.none,
           right: this.dropdownOnly ? SpaceTokens.none : SpaceTokens.none,
         })
-        .padding({ bottom: this.compact ? SpaceTokens.xs : SpaceTokens.sm })
+        // 同 glass 分支：底 padding 会让 chip 相对分段栏上移 2vp，已移除。
         .backgroundColor(Color.Transparent)
     }
   }

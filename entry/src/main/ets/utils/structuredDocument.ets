@@ -39,7 +39,7 @@ export function emptyStructuredDocument(): StructuredDocument {
 export function structuredBlockTypeLabel(type: StructuredBlockType): string {
   switch (type) {
     case 'metric': return '数字';
-    case 'insight': return '结论';
+    case 'insight': return '核心';
     // list 块的实际内容语义是「适合谁」（官方骨架 block('list','适合谁')/字段 targetAudience），
     // 旧名「清单」属命名设计错误（回归报告第 5 项遗留）；此处一处改动覆盖
     // StructuredReviewSheet / StructuredFlowView 全部调用方展示。

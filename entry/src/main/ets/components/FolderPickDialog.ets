@@ -1,6 +1,6 @@
 // 收藏夹选择弹窗：已有收藏夹 + 新建收藏夹入口（移动归类模式首行另有「未分类」）
 import { SpringPanel } from '../design/motion/SpringPanel';
-import { resolveActionIcon } from '../utils/actionIcons';
+import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { ColorTokens } from '../design/tokens/color';
 import { IconTokens } from '../design/tokens/icon';
 import { RadiusTokens } from '../design/tokens/radius';
@@ -26,6 +26,73 @@ export struct FolderPickDialog {
   onNewFolder: () => void = (): void => {};
   onClose: () => void = (): void => {};
 
+  // 收藏夹行书签持久两态：弹窗打开期间保持实心形态，弹窗关闭时才反向复位。
+  @State optionMorphId: number = -1;
+  @State optionAnimId: number = -1;
+  private optionTapLocked: boolean = false;
+  // 正向窗口（420ms）：只关闭 Replace 播放窗口，形态保持。
+  private optionAnimTimer: number = -1;
+  private optionReverseTimer: number = -1;
+  // 关闭/回调延迟一档，先让书签形态变化可见。
+  private optionActionTimer: number = -1;
+
+  aboutToDisappear(): void {
+    if (this.optionAnimTimer >= 0) {
+      clearTimeout(this.optionAnimTimer);
+      this.optionAnimTimer = -1;
+    }
+    if (this.optionReverseTimer >= 0) {
+      clearTimeout(this.optionReverseTimer);
+      this.optionReverseTimer = -1;
+    }
+    if (this.optionActionTimer >= 0) {
+      clearTimeout(this.optionActionTimer);
+      this.optionActionTimer = -1;
+    }
+    this.optionMorphId = -1;
+    this.optionAnimId = -1;
+    this.optionTapLocked = false;
+  }
+
+  private playOptionAnim(id: number): void {
+    if (this.optionAnimTimer >= 0) {
+      clearTimeout(this.optionAnimTimer);
+    }
+    if (this.optionReverseTimer >= 0) {
+      clearTimeout(this.optionReverseTimer);
+    }
+    this.optionMorphId = id;
+    this.optionAnimId = id;
+    this.optionAnimTimer = setTimeout((): void => {
+      this.optionAnimTimer = -1;
+      // 形态保持：这里只关闭正向播放窗口，不复位 morph。
+      this.optionAnimId = -1;
+    }, 420);
+  }
+
+  // 弹窗关闭（选择收藏夹/新建/关闭钮）→ 反向复位：窗口保持、切回基础形态再播一次 Replace。
+  private resetOptionMorph(): void {
+    const id: number = this.optionMorphId;
+    if (id < 0) {
+      return;
+    }
+    this.optionMorphId = -1;
+    this.optionAnimId = id;
+    if (this.optionReverseTimer >= 0) {
+      clearTimeout(this.optionReverseTimer);
+    }
+    this.optionReverseTimer = setTimeout((): void => {
+      this.optionReverseTimer = -1;
+      this.optionAnimId = -1;
+      this.optionTapLocked = false;
+    }, 420);
+  }
+
+  private closeDialog(): void {
+    this.resetOptionMorph();
+    this.onClose();
+  }
+
   private options(): FolderPickOption[] {
     const opts: FolderPickOption[] = [];
     if (!this.afterBookmark) {
@@ -44,8 +111,19 @@ export struct FolderPickDialog {
       visualHeight: 48,
       touchTargetHeight: LayoutTokens.minTouchTarget,
       action: (): void => {
-        this.onClose();
-        this.onPick(opt.id);
+        if (this.optionTapLocked) {
+          return;
+        }
+        this.optionTapLocked = true;
+        this.playOptionAnim(opt.id);
+        if (this.optionActionTimer >= 0) {
+          clearTimeout(this.optionActionTimer);
+        }
+        this.optionActionTimer = setTimeout((): void => {
+          this.optionActionTimer = -1;
+          this.closeDialog();
+          this.onPick(opt.id);
+        }, 260);
       },
     }) {
       Row({ space: SpaceTokens.sm }) {
@@ -62,10 +140,20 @@ export struct FolderPickDialog {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Image(resolveActionIcon('bookmark'))
-          .width(IconTokens.compact)
-          .height(IconTokens.compact)
-          .fillColor(ColorTokens.icon)
+        if (this.optionAnimId === opt.id) {
+          SymbolGlyph(this.optionMorphId === opt.id
+            ? resolveActionIconMorph('bookmark')
+            : resolveActionIcon('bookmark'))
+            .fontSize(IconTokens.compact)
+            .fontColor([ColorTokens.icon])
+            .symbolEffect(new ReplaceSymbolEffect(), true)
+        } else {
+          SymbolGlyph(this.optionMorphId === opt.id
+            ? resolveActionIconMorph('bookmark')
+            : resolveActionIcon('bookmark'))
+            .fontSize(IconTokens.compact)
+            .fontColor([ColorTokens.icon])
+        }
       }
       .width('100%')
       .height(48)
@@ -95,7 +183,7 @@ export struct FolderPickDialog {
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
-          IconButton({ icon: 'close', a11yText: '关闭', action: (): void => { this.onClose(); } })
+          IconButton({ icon: 'close', a11yText: '关闭', action: (): void => { this.closeDialog(); } })
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)
@@ -112,7 +200,7 @@ export struct FolderPickDialog {
           visualHeight: 48,
           touchTargetHeight: LayoutTokens.minTouchTarget,
           action: (): void => {
-            this.onClose();
+            this.closeDialog();
             this.onNewFolder();
           },
         }) {

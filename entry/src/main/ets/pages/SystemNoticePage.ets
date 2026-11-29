@@ -19,6 +19,7 @@ import { IconTokens } from '../design/tokens/icon';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { RadiusTokens } from '../design/tokens/radius';
 import { TypeTokens } from '../design/tokens/type';
+import { isSystemMaterialActive, NoticeBarMaterialModifier } from '../utils/immersiveMaterial';
 
 
 const PAGE_SIZE: number = 50;
@@ -285,9 +286,7 @@ export struct SystemNoticePage {
   }
 
   private refresh(): void {
-    if (this.refreshing) {
-      return;
-    }
+
     this.refreshing = true;
     this.load().finally((): void => {
       this.refreshing = false;
@@ -496,11 +495,13 @@ export struct SystemNoticePage {
     .padding({ left: NOTICE_BAR_SIDE_PADDING_VP, right: NOTICE_BAR_SIDE_PADDING_VP })
     .margin({ bottom: this.bottomBarInset + SpaceTokens.md })
     .borderRadius(RadiusTokens.pill)
-    // 材质 = 信息App同款高透光系统模糊：backgroundEffect 纯高斯（无暗罩）+ 8% scrim。
-    // backgroundBlurStyle 深色自带近不透明暗罩，会把 scrim 与透光一起压没（#F028282C 实测只 +4 阶）；
-    // 死实色则透光归零，与信息App的活玻璃不一致（2026-11-29 像素剖面实锤：其内部 min0/max76）。
-    .backgroundEffect({ radius: NOTICE_BAR_BLUR_RADIUS_VP })
-    .backgroundColor(ColorTokens.noticeBarSurface)
+    // 材质双轨：API 26+ 走沉浸光感 THIN 档（NoticeBarMaterialModifier，场景规范「底部悬浮」），
+    // 生效时撤掉自绘模糊与兜底色让位给系统材质（官方 FAQ：背景模糊会遮挡材质效果）；
+    // 门禁不通过回退信息App同款高透光配方：backgroundEffect 纯高斯 + 8% scrim
+    // （backgroundBlurStyle 深色暗罩会把 scrim 与透光一起压没，#F028282C 实测只 +4 阶）。
+    .attributeModifier(new NoticeBarMaterialModifier())
+    .backgroundEffect({ radius: isSystemMaterialActive() ? 0 : NOTICE_BAR_BLUR_RADIUS_VP })
+    .backgroundColor(isSystemMaterialActive() ? Color.Transparent : ColorTokens.noticeBarSurface)
     .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
     .clip(true)
   }

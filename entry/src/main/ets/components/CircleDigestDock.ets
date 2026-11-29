@@ -59,9 +59,9 @@ export struct CircleDigestDock {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        Text('›')
-          .fontSize(TypeTokens.headline.size).fontFamily(TypeTokens.fontFamily)
-          .fontColor(ColorTokens.tertiary)
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(TypeTokens.headline.size)
+          .fontColor([ColorTokens.tertiary])
       }
       .width('100%')
       .padding({ top: SpaceTokens.xs, bottom: SpaceTokens.xs })

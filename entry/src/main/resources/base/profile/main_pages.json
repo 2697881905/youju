@@ -22,6 +22,7 @@
     "pages/ChatPage",
     "pages/VideoPlayerPage",
     "pages/PublishPreviewPage",
+    "pages/PublishReviewPage",
     "pages/PhotoPublishPage",
     "pages/VideoPublishPage",
     "pages/TextPublishPage",

@@ -19,8 +19,7 @@ import { getUserId } from '../utils/auth';
 import { PublishSession, publishFlowStore } from '../utils/publishFlowStore';
 import { collectStructuredData } from '../utils/structuredFields';
 import { emptyStructuredDocument } from '../utils/structuredDocument';
-import { StructuredReviewSheet } from '../components/StructuredReviewSheet';
-import { executePublish, PublishOutcome } from '../utils/publishExecutor';
+
 import { PublishTagPanel } from '../components/PublishTagPanel';
 import { publishZoneIndexOf, publishZoneKey, zoneOfGenre, fallbackGenreOf } from '../utils/publishZones';
 import { FeedZone } from '../utils/feedZones';
@@ -128,9 +127,7 @@ struct PhotoPublishPage {
   @State tags: Tag[] = [];
 
   @State showTagPanel: boolean = false;
-  // —— 结构化审稿层（点发布弹出；revision 用于弹层复用时强制重新初始化） ——
-  @State reviewSheetShown: boolean = false;
-  @State reviewSheetRevision: number = 0;
+  // —— 审稿层已迁独立路由页（pages/PublishReviewPage），本页只负责 push 与会话写入 ——
   @State editingSavedDraftId: string = '';
   @StorageLink('authUserId') @Watch('onUserChange') uid: string = '';
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
@@ -400,8 +397,8 @@ struct PhotoPublishPage {
     this.mentionAt = -1;
   }
 
-  // 点发布：干货进审稿层（AI 拆块 → 逐块确认 → 确认即发布），
-  // 随记保持「预览页 → 确认发布」原路径。发布永不被 AI 卡死：层内自带手动骨架兜底。
+  // 点发布：干货路由进审稿页（AI 拆块 → 逐块确认 → 确认即发布），
+  // 随记保持「预览页 → 确认发布」原路径。发布永不被 AI 卡死：审稿页自带手动骨架兜底。
   private onPublish(): void {
     if (!this.title.trim()) {
       safeShowToast(this.getUIContext(), { message: '请填写标题' });
@@ -415,21 +412,20 @@ struct PhotoPublishPage {
     if (this.currentZone() === 'insight' && this.aiStatusLoaded && !this.aiEnabled) {
       this.getUIContext().showAlertDialog({
         title: 'AI 整理暂不可用',
-        message: '将按原文发布到干货区，不在发布前整理成信息块。',
+        message: '将进入审稿页，可直接按原文发布到干货区。',
         primaryButton: {
           value: '取消',
           action: (): void => {},
         },
         secondaryButton: {
           value: '按原文发布',
-          action: (): void => { this.publishRaw(); },
+          action: (): void => { this.openReviewPage(); },
         },
       });
       return;
     }
     if (this.currentZone() === 'insight') {
-      this.reviewSheetRevision = this.reviewSheetRevision + 1;
-      this.reviewSheetShown = true;
+      this.openReviewPage();
       return;
     }
     const draft: PublishDraft = this.currentPublishDraft();
@@ -437,33 +433,13 @@ struct PhotoPublishPage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/PublishPreviewPage' });
   }
 
-  // 审稿层确认：回填最终信息块与 AI 推断体裁，直接走共享发布链路（不再经过预览页）。
-  private async confirmPublish(document: StructuredDocument, genre: string): Promise<void> {
-    this.reviewSheetShown = false;
-    this.structuredDocument = document;
-    const insightGenres: string[] = ['review', 'pitfall', 'tutorial', 'debate'];
-    if (insightGenres.indexOf(genre) >= 0) {
-      this.genre = genre as Genre;
-    } else if (this.currentZone() === 'insight') {
-      this.genre = 'review';
-    }
-    const outcome: PublishOutcome = await executePublish(this.currentPublishDraft(), this.getUIContext());
-    if (outcome.ok) {
-      this.getUIContext().getRouter().back();
-    }
+  // 审稿层是独立路由页（bindContentCover 模态内嵌 HdsNavigation 拿不到标题栏材质通道）：
+  // 草稿先进发布会话，审稿页据此映射 props，确认/按原文发布的执行也在那边完成。
+  private openReviewPage(): void {
+    publishFlowStore.beginPreview(this.currentPublishDraft(), this.editingSavedDraftId);
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/PublishReviewPage' });
   }
 
-  // 降级出口：不结构化、不带信息块，按原文直接发布。
-  private async publishRaw(): Promise<void> {
-    this.reviewSheetShown = false;
-    this.structuredDocument = emptyStructuredDocument();
-    this.genre = 'review';
-    const outcome: PublishOutcome = await executePublish(this.currentPublishDraft(), this.getUIContext(),
-      { allowEmptyStructured: true });
-    if (outcome.ok) {
-      this.getUIContext().getRouter().back();
-    }
-  }
 
   private currentPublishDraft(): PublishDraft {
     return {
@@ -875,14 +851,7 @@ struct PhotoPublishPage {
         modalTransition: ModalTransition.DEFAULT,
         onDisappear: (): void => { this.aiSheetShown = false; },
       })
-      .bindContentCover(this.reviewSheetShown, this.reviewSheet(), {
-        modalTransition: ModalTransition.DEFAULT,
-        onDisappear: (): void => { this.reviewSheetShown = false; },
-      })
-      .bindContentCover(this.previewUrl.length > 0, this.previewOverlay(), {
-        modalTransition: ModalTransition.DEFAULT,
-        onDisappear: (): void => { this.previewUrl = ''; },
-      })
+
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
@@ -892,6 +861,12 @@ struct PhotoPublishPage {
     .width('100%')
     .height('100%')
     .backgroundColor(ColorTokens.canvas)
+    // 图片预览换宿主（分宿主纪律，同 bindSheet 先例）：Scroll 上已有 AI/审稿两个全模态，
+    // 第三个（预览）同宿主会挤掉审稿层——实锤「点发布后审稿层不弹、仅后端收到拆块请求」。
+    .bindContentCover(this.previewUrl.length > 0, this.previewOverlay(), {
+      modalTransition: ModalTransition.DEFAULT,
+      onDisappear: (): void => { this.previewUrl = ''; },
+    })
     // 页面转场是真实触摸可用的前提：发布三页曾是全站唯三未配置转场的路由页，
     // 手指点击全死、accessibility tap 绕过（2026-11-24 真机实证），与全站路由页同款。
     .transition(buildPageTransition())
@@ -942,27 +917,6 @@ struct PhotoPublishPage {
     .backgroundColor(Color.Black)
   }
 
-  // 结构化审稿弹层：revision 递增驱动内部重新初始化（复用实例时 aboutToAppear 不会再跑）
-  @Builder
-  reviewSheet(): void {
-    StructuredReviewSheet({
-      zone: this.currentZone(),
-      genre: this.currentZone() === 'insight' ? '' : this.genre,
-      contentText: this.content,
-      initialDocument: this.structuredDocument,
-      aiAvailable: this.aiEnabled,
-      resetKey: this.reviewSheetRevision,
-      draftTitle: this.title,
-      draftTags: this.selectedTags,
-      draftMentions: this.mentionRefs,
-      draftMediaUrl: '',
-      draftVideoUrl: '',
-      draftPosterStyle: this.textPosterStyle,
-      onConfirm: (document: StructuredDocument, genre: string): void => { this.confirmPublish(document, genre); },
-      onPublishRaw: (): void => { this.publishRaw(); },
-      onClose: (): void => { this.reviewSheetShown = false; },
-    })
-  }
 
   // AI 优化新旧对照弹层：确认后回填标题与说明
   @Builder

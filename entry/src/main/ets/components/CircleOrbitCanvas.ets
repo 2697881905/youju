@@ -5,6 +5,7 @@ import { StarDot, StarPalette, DARK_PALETTE, PAPER_PALETTE, STAR_DOTS } from '..
 import { MotionCurves, MotionTokens } from '../design/tokens/motion';
 import { categoryHue } from '../design/tokens/category';
 import { ShadowTokens } from '../design/tokens/shadow';
+import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
 import { GalaxyTokens } from '../design/tokens/galaxy';
 import { TypeTokens } from '../design/tokens/type';
@@ -30,19 +31,26 @@ export interface OrbitCircleItem {
 export interface OrbitSeedPost {
   postId: number;
   name: string;
+  // 帖子标题（CircleOverviewPost.title）：非空才有预览卡（无标题走既有兜底直达）
+  title: string;
+  // 点赞数（CircleOverviewPost.upCount）：预览卡信息行「▲ 赞数」（源头无作者/时间）
+  ups: number;
   // 队列里最热的一篇 → 金色星芒
   gold: boolean;
 }
 
-// 帖子星子（原型 spawnSeed）：新帖化作光点在活跃行星旁浮现，寿命 15s，点击直达。
-// 关键：行星在公转而星子若静态落点，几秒后行星会「转到星子上」——用户点看到的
-// 星星实际点中了行星。故星子保存「相对行星的偏移」，渲染时跟随行星当前位置。
+// 帖子星子（原型 spawnSeed）：新帖化作光点在活跃行星旁浮现，寿命 15s。
+// 2026-11-29 拍板：星子固定于投放位置（不随环转）。行星公转可能转到星子处——
+// 星子层 z 序更高（seedLayer 后挂），命中重叠区优先星子，视觉上星子浮在行星之上。
 interface SeedItem {
   id: number;
   dx: number;
   dy: number;
   name: string;
   postId: number;
+  // 从命中的 OrbitSeedPost 拷贝：非空标题才有预览卡
+  title: string;
+  ups: number;
   gold: boolean;
 }
 
@@ -145,8 +153,12 @@ export struct CircleOrbitCanvas {
   onGravityStart: (name: string) => void = (_name: string): void => {};
   onGravityEnd: (name: string, distance: number) => void = (_name: string, _distance: number): void => {};
   onGravityBlocked: (name: string) => void = (_name: string): void => {};
-  // 星子点击：直达这颗星子所代表的那篇帖（postId<=0 时由父页面兜底解析）
+  // 拖到中心头像：父页面打开该圈降落层（优先于未加入提示 / 调档）
+  onCenterDrop: (name: string) => void = (_name: string): void => {};
+  // 星子点击（无预览数据）兜底回调：与 onSeedTap 同构（父页面清角标+解析最新帖/直达/降落）
   onSeedTap: (name: string, postId: number) => void = (_name: string, _postId: number): void => {};
+  // 预览卡「阅读全文」/卡片本体：父页面进帖详情（星子移除与 openedPostIds 由本组件处理）
+  onSeedOpen: (postId: number) => void = (_postId: number): void => {};
   // 手势按下时回报「触点落在哪一条环」（环序号，判不出来时为 -1）：
   // 环的判定依赖半径与画布几何，因此留在本组件；父页面只消费结果。
   onPanStart: (ring: number) => void = (_ring: number): void => {};
@@ -235,6 +247,8 @@ export struct CircleOrbitCanvas {
   // 活跃行星旁定时浮现星芒（最多同屏 6 颗、寿命 15s），点击直达该圈最新帖。
   // 星子存「相对行星偏移」，渲染时叠加行星当前位置 → 随行星公转，永不被行星压住。
   @State seeds: SeedItem[] = [];
+  // 预览卡指向的帖子 id（0=无卡打开）：再点同星子清零 / 进帖清零 / seedPosts 重建清零
+  @State selectedSeedId: number = 0;
   // 星子脉动（原型 seedPulse）：所有星子共享同一呼吸相位（scale/opacity 无限交替）
   @State seedPulseScale: number = 1;
   @State seedPulseOpacity: number = 0.8;
@@ -332,6 +346,8 @@ export struct CircleOrbitCanvas {
       dy: Math.sin(ang) * dist,
       name: post.name,
       postId: post.postId,
+      title: post.title,
+      ups: post.ups,
       gold: post.gold,
     };
     this.seeds.push(seed);
@@ -343,9 +359,19 @@ export struct CircleOrbitCanvas {
     this.seedTimers.push(life);
   }
 
-  // SeedStar 回报点击：按 id 移除对应星子并转发父页面（直达这颗星所代表的那篇帖）。
+  // SeedStar 回报点击：带预览数据（postId>0 且标题非空）→ 切换/关闭预览卡（星子不移除、
+  // 不记 openedPostIds、不跳帖）；否则走既有兜底路径——按 id 移除星子并转发父页面
+  // （直达这颗星所代表的那篇帖）。
   private tapSeedById(id: number): void {
+    console.info('[seedTap] tap id=' + id + ' seeds=' + this.seeds.length);
     const hit: SeedItem | undefined = this.seeds.find((s: SeedItem): boolean => s.id === id);
+    console.info('[seedTap] hit=' + (hit !== undefined ? String(hit.postId) + '/title=' + hit.title : 'undefined'));
+    if (hit !== undefined && hit.postId > 0 && hit.title.length > 0) {
+      // 再点同一颗 = 关卡；点另一颗 = 切换（卡片由 seedPreviewCard 按 selectedSeedId 渲染）
+      console.info('[seedTap] preview branch postId=' + hit.postId);
+      this.selectedSeedId = this.selectedSeedId === hit.postId ? 0 : hit.postId;
+      return;
+    }
     this.seeds = this.seeds.filter((s: SeedItem): boolean => s.id !== id);
     this.recomputeSeedViews();
     if (hit !== undefined) {
@@ -353,6 +379,8 @@ export struct CircleOrbitCanvas {
         this.openedPostIds.push(hit.postId);
       }
       this.onSeedTap(hit.name, hit.postId);
+    } else {
+      console.info('[seedTap] fallback: hit undefined');
     }
   }
 
@@ -361,6 +389,9 @@ export struct CircleOrbitCanvas {
   @State seedViews: SeedView[] = [];
 
   private onOrbitDataChanged(): void {
+    // 不在此处收 selectedSeedId：radii/circles 是父组件每帧重建引用的数组（公转动画驱动），
+    // @Watch 每帧触发，在这里清零会让预览卡「弹出当帧即消失」（用户实测）。
+    // 卡片渲染条件本就遍历 seedPosts 匹配 postId——数据重建后帖不在队列，卡片自然消失。
     if (this.seeds.length > 0) {
       this.recomputeSeedViews();
     }
@@ -390,7 +421,6 @@ export struct CircleOrbitCanvas {
     ForEach(this.seedViews, (view: SeedView) => {
       SeedStar({
         view: view,
-        ringAngle: this.angleFor(view.ring),
         galaxySize: this.galaxySize,
         canvasH: this.canvasHeight(),
         pulseScale: this.seedPulseScale,
@@ -402,6 +432,108 @@ export struct CircleOrbitCanvas {
 
   private angleFor(ring: number): number {
     return this.ringAngles[ring] ?? 0;
+  }
+
+  // 预览卡「阅读全文」/卡片本体：关卡 → 移除该星子 + 记 openedPostIds（保留既有去重）
+  // → 交父页面进帖详情。弹卡期间星子不移除（R5），只有这一步或 15s 自然过期才移除。
+  private openSelectedSeed(): void {
+    const postId: number = this.selectedSeedId;
+    if (postId <= 0) {
+      return;
+    }
+    this.selectedSeedId = 0;
+    this.seeds = this.seeds.filter((s: SeedItem): boolean => s.postId !== postId);
+    this.recomputeSeedViews();
+    if (this.openedPostIds.indexOf(postId) < 0) {
+      this.openedPostIds.push(postId);
+    }
+    this.onSeedOpen(postId);
+  }
+
+  // 选中星子视图：卡片贴它定位。数据不在队列（已被移除/重建）时回落到画布中央。
+  private selectedSeedView(): SeedView | undefined {
+    return this.seedViews.find((v: SeedView): boolean => v.postId === this.selectedSeedId);
+  }
+
+  private seedAngle(view: SeedView): number {
+    return view.baseAngle * Math.PI / 180;
+  }
+
+  // 预览卡 X：以星子为中心的水平居中，左右钳制在画布内（卡片宽 280）。
+  private seedCardX(): number {
+    const view: SeedView | undefined = this.selectedSeedView();
+    if (view === undefined) {
+      return this.galaxySize / 2 - 140;
+    }
+    const sx: number = this.galaxySize / 2 + view.radius * Math.cos(this.seedAngle(view)) + view.dx;
+    return Math.min(Math.max(sx - 140, SpaceTokens.sm), this.galaxySize - 288);
+  }
+
+  // 预览卡 Y：星子在画布上半区 → 卡片放星子下方；下半区 → 放上方（避免出界/遮挡）。
+  // 卡高按标题 2 行估 130vp。星子随行星公转，卡片跟随移动（与降落层 seed-card 贴星子一致）。
+  private seedCardY(): number {
+    const view: SeedView | undefined = this.selectedSeedView();
+    if (view === undefined) {
+      return this.canvasHeight() / 2 - 90;
+    }
+    const sy: number = canvasCenterY(this.canvasHeight()) + view.radius * Math.sin(this.seedAngle(view)) + view.dy;
+    if (sy <= canvasCenterY(this.canvasHeight())) {
+      return Math.min(sy + 24, this.canvasHeight() - 150);
+    }
+    return Math.max(sy - 24 - 130, SpaceTokens.sm);
+  }
+
+  // 帖子预览卡（复刻降落层 CircleUniverse.previewCard 版式；信息行降级为「▲ 赞数」——
+  // 星子数据源 CircleOverviewPost 只有 id/title/upCount，不做额外详情请求）。
+  // 固定画布底部居中：星子随行星公转会晃，卡片固定；底部 200vp 已避让 Dock 与导航条。
+  @Builder
+  private seedPreviewCard(): void {
+    ForEach(this.seedPosts, (post: OrbitSeedPost) => {
+      if (this.selectedSeedId === post.postId && post.title.length > 0) {
+        Column({ space: 6 }) {
+          Text(post.title)
+            .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
+            .fontWeight(TypeTokens.headline.weight)
+            .lineHeight(20)
+            .fontColor(ColorTokens.primary)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('▲ ' + String(post.ups))
+            .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
+            .fontColor(ColorTokens.secondary)
+            .maxLines(1)
+          Row() {
+            Blank()
+            Text('阅读全文 ›')
+              .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
+              .fontWeight(TypeTokens.headline.weight)
+              .fontColor(this.pal().icon)
+              .onClick((): void => { this.openSelectedSeed(); })
+          }
+          .width('100%')
+        }
+        .width(280)
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: SpaceTokens.md, right: SpaceTokens.md, top: SpaceTokens.sm, bottom: SpaceTokens.sm })
+        .backgroundColor(ColorTokens.elevated)
+        .border({ width: 1, color: ColorTokens.separator, style: BorderStyle.Solid })
+        .borderRadius(RadiusTokens.md)
+        .shadow(ShadowTokens.floating)
+        // 贴住选中星子：默认在其下方，星子处于下半区时翻转到上方，随公转跟随。
+        .position({ x: this.seedCardX(), y: this.seedCardY() })
+        .zIndex(99)
+        .transition(TransitionEffect.asymmetric(
+          TransitionEffect.scale({ x: 0.92, y: 0.92 })
+            .combine(TransitionEffect.OPACITY)
+            .animation({ duration: MotionTokens.fast, curve: MotionCurves.spring }),
+          TransitionEffect.OPACITY.animation({ duration: MotionTokens.fast })
+        ))
+        .gesture(
+          TapGesture({ count: 1 })
+            .onAction((): void => { this.openSelectedSeed(); })
+        )
+      }
+    }, (post: OrbitSeedPost) => 'seed_card_' + String(post.postId))
   }
 
   private radiusFor(ring: number): number {
@@ -466,7 +598,9 @@ export struct CircleOrbitCanvas {
       onGravityStart: (name: string): void => { this.onGravityStart(name); },
       onGravityEnd: (name: string, distance: number): void => { this.onGravityEnd(name, distance); },
       onGravityBlocked: (name: string): void => { this.onGravityBlocked(name); },
+      onCenterDrop: (name: string): void => { this.onCenterDrop(name); },
       onSeedTap: (name: string, postId: number): void => { this.onSeedTap(name, postId); },
+      onSeedOpen: (postId: number): void => { this.onSeedOpen(postId); },
     })
   }
 
@@ -549,6 +683,7 @@ export struct CircleOrbitCanvas {
       this.orbitRing(1)
       this.orbitRing(2)
       this.seedLayer()
+      this.seedPreviewCard()
     }
     .width(this.galaxySize)
     .height(this.canvasHeight())
@@ -584,8 +719,9 @@ struct OrbitRingLayer {
   onGravityStart: (name: string) => void = (_name: string): void => {};
   onGravityEnd: (name: string, distance: number) => void = (_name: string, _distance: number): void => {};
   onGravityBlocked: (name: string) => void = (_name: string): void => {};
+  onCenterDrop: (name: string) => void = (_name: string): void => {};
   onSeedTap: (name: string, postId: number) => void = (_name: string, _postId: number): void => {};
-
+  onSeedOpen: (postId: number) => void = (_postId: number): void => {};
   private ch(): number {
     return this.canvasH > 0 ? this.canvasH : this.galaxySize;
   }
@@ -737,6 +873,8 @@ struct OrbitRingLayer {
           onGravityEnd: (name: string, distance: number): void => { this.onGravityEnd(name, distance); },
           onGravityBlocked: (name: string): void => { this.onGravityBlocked(name); },
           onSeedTap: (name: string, postId: number): void => { this.onSeedTap(name, postId); },
+          onCenterDrop: (name: string): void => { this.onCenterDrop(name); },
+          onSeedOpen: (postId: number): void => { this.onSeedOpen(postId); },
         })
       // key 必须带上 unread：ArkUI ForEach 键值相同则完全复用子组件、不刷新 @Prop——
       // 只用 name 作 key 时，读帖清零后 unread 3→0 不会传导到红点（条件渲染不消失，
@@ -802,6 +940,9 @@ struct OrbitPlanet {
   onGravityEnd: (name: string, distance: number) => void = (_name: string, _distance: number): void => {};
   onGravityBlocked: (name: string) => void = (_name: string): void => {};
   onSeedTap: (name: string, postId: number) => void = (_name: string, _postId: number): void => {};
+  onCenterDrop: (name: string) => void = (_name: string): void => {};
+  onSeedOpen: (postId: number) => void = (_postId: number): void => {};
+
 
   aboutToAppear(): void {
     if (this.live && this.isCentered()) {
@@ -940,6 +1081,11 @@ struct OrbitPlanet {
       this.dragY = 0;
       this.gravityDragging = false;
     });
+    // 拖到中心头像 = 打开该圈（优先于未加入提示 / 调档）：阈值 = 头像半径 + 行星半径 + 8vp
+    if (distance <= GalaxyTokens.centerAvatarSize / 2 + this.planetSize / 2 + SpaceTokens.sm) {
+      this.onCenterDrop(this.name);
+      return;
+    }
     if (!this.joined) {
       this.onGravityBlocked(this.name);
       return;
@@ -1289,17 +1435,14 @@ struct OrbitPlanet {
   }
 }
 
-// 帖子星子（随所属行星公转）：与 OrbitPlanet 同款「标量 @Prop + translate」模式，
-// 每帧按行星实时轨道角换算自身位置——星子永远悬在行星固定一侧 60~90vp 处，
-// 与行星命中盒（半径 20）几何不相交（星子命中半径 28，间距 ≥12vp），
-// 从根上消除「点星星误开星球」：不存在重叠，也就不需要触点仲裁。
-// 实时角度必须是「本星所属环」的标量 @Prop：数组 @Prop 在 keyed ForEach 的子组件里
-// 不随父刷新（真机实测：传 ringAngles 数组时星子冻结在生成位置，行星转过去后
+// 帖子星子（固定于投放时刻的位置，用户 2026-11-29 拍板不随星环移动）：
+// 「标量 @Prop + translate」模式，位置 = 投放时的环名义角（baseAngle）+ 相对行星偏移。
+// 注意：行星公转可能转到星子所在处——星子层 z 序更高（seedLayer 后挂），
+// 命中重叠区优先星子，视觉上星子也浮在行星之上（新帖光点浮于一切之上，语义成立）。
 // 点星星命中的是路过的行星）。
 @Component
 struct SeedStar {
   @Prop view: SeedView = { id: 0, name: '', postId: 0, dx: 0, dy: 0, gold: false, baseAngle: 0, radius: 0, ring: -1 };
-  @Prop ringAngle: number = 0;
   @Prop galaxySize: number = 343;
   @Prop canvasH: number = 0;
   @Prop pulseScale: number = 1;
@@ -1313,12 +1456,14 @@ struct SeedStar {
 
   // 星子中心在画布上的当前坐标（与行星 left/top 同一公式 + 相对偏移）。
   private seedX(): number {
-    const angle: number = (this.view.baseAngle + this.ringAngle) * Math.PI / 180;
+    // 星子固定于投放时刻的位置（用户 2026-11-29 拍板「不随星环移动」）：
+    // 只用投放时的环名义角 baseAngle，不叠加环实时角 ringAngle。
+    const angle: number = this.view.baseAngle * Math.PI / 180;
     return this.galaxySize / 2 + this.view.radius * Math.cos(angle) + this.view.dx;
   }
 
   private seedY(): number {
-    const angle: number = (this.view.baseAngle + this.ringAngle) * Math.PI / 180;
+    const angle: number = this.view.baseAngle * Math.PI / 180;
     return canvasCenterY(this.canvasH) + this.view.radius * Math.sin(angle) + this.view.dy;
   }
 

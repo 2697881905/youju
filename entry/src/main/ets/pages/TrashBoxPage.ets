@@ -12,6 +12,7 @@ import { Pressable } from '../design/motion/Pressable';
 import { ColorTokens } from '../design/tokens/color';
 import { SpaceTokens, LayoutTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { EmptyState } from '../design/components/EmptyState';
 import { ManagedPostFeed } from '../components/ManagedPostFeed';
 import { buildPageTransition } from '../utils/styles';
 import { openPostDetail } from '../utils/nav';
@@ -209,15 +210,14 @@ struct TrashBoxPage {
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
     } else if (this.posts.length === 0) {
-      Column({ space: SpaceTokens.sm }) {
-        Text('废纸篓为空')
-          .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-          .fontWeight(TypeTokens.callout.weight)
-          .lineHeight(TypeTokens.callout.lineHeight)
-          .fontColor(ColorTokens.secondary)
-        Text('删除的帖子会暂存在这里')
-          .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-          .fontColor(ColorTokens.tertiary)
+      Column() {
+        // 空态与「我的」页同一基准：EmptyState 三件套（图标 + serif 标题 + callout 副文案）
+        // 图标按语义取官方符号（iconSymbol 走 SymbolGlyph 通道，sys.symbol 不能喂 Image）
+        EmptyState({
+          iconSymbol: $r('sys.symbol.trash'),
+          title: '废纸篓为空',
+          message: '删除的帖子会暂存在这里',
+        })
       }
       .layoutWeight(1)
       .width('100%')

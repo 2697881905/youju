@@ -11,6 +11,7 @@ import { safeShowToast } from '../utils/toast';
 import { ColorTokens } from '../design/tokens/color';
 import { SpaceTokens, LayoutTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { EmptyState } from '../design/components/EmptyState';
 import { publishFlowStore } from '../utils/publishFlowStore';
 import { PublishMode } from '../components/PublishModePanel';
 import { ManagedPostFeed } from '../components/ManagedPostFeed';
@@ -191,12 +192,14 @@ struct DraftBoxPage {
   @Builder
   body(): void {
     if (this.drafts.length === 0) {
-      Column({ space: SpaceTokens.sm }) {
-        Text('暂无草稿')
-          .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-          .fontWeight(TypeTokens.callout.weight)
-          .lineHeight(TypeTokens.callout.lineHeight)
-          .fontColor(ColorTokens.secondary)
+      Column() {
+        // 空态与「我的」页同一基准：EmptyState 三件套（图标 + serif 标题 + callout 副文案）
+        // 图标按语义取官方符号（iconSymbol 走 SymbolGlyph 通道，sys.symbol 不能喂 Image）
+        EmptyState({
+          iconSymbol: $r('sys.symbol.doc_text'),
+          title: '暂无草稿',
+          message: '写下的草稿会保存在这里',
+        })
       }
       .layoutWeight(1)
       .width('100%')

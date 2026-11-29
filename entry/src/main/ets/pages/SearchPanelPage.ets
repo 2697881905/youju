@@ -5,6 +5,7 @@
 import { SearchPanel } from '../components/SearchPanel';
 import { openSearch } from '../utils/nav';
 import { recordSearchHistory } from '../services/api';
+import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 
 @Entry
 @Component
@@ -25,6 +26,9 @@ struct SearchPanelPage {
           this.search(kw);
         },
         onCancel: (): void => {
+          // 搜索页返回：自增通用返回信号，首页搜索钮在可见状态下反向复位（morph → 基础符号）。
+          // 搜索走 Navigation 内部 pushPath 时 Index.onPageShow 不触发，必须在此显式补信号。
+          bumpNavReturnSignal();
           this.getUIContext().getRouter().back();
         },
       })
