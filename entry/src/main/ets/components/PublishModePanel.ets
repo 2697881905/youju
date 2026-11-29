@@ -387,7 +387,7 @@ export struct PublishModePanel {
 
       Column() {
         this.zoneCard('insight', '发干货',
-          'AI 把正文整理成信息块，逐块确认后发出。',
+          'AI帮你整理结构化帖子',
           $r('sys.symbol.wand_and_stars'), ColorTokens.brand)
       }
       .width('100%')
@@ -395,7 +395,7 @@ export struct PublishModePanel {
 
       Column() {
         this.zoneCard('life', '发随记',
-          '轻量记录，写完直接发。',
+          '分享生活，不做结构化',
           $r('sys.symbol.notepad'), ColorTokens.warmAccent)
       }
       .width('100%')
