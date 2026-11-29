@@ -34,6 +34,7 @@ import type {
 } from '@kit.UIDesignKit';
 import { ComponentContent, SymbolGlyphModifier, LengthMetrics } from '@kit.ArkUI';
 import { GlassTitleRow, HDS_MINI_BAR_ROW_VP } from '../design/components/HdsGlassBackSurface';
+import { NoticeStyleActionBar, NOTICE_STYLE_BAR_HEIGHT_VP } from '../design/components/NoticeStyleActionBar';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
 import { requestSystemBarRefresh } from '../utils/systemBar';
 import { BaseCard } from '../design/components/BaseCard';
@@ -445,6 +446,8 @@ export struct ReportAdminPage {
   // 刷新时按服务端返回的 authorBanned 重新对齐
   @State bannedAuthorIds: number[] = [];
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
+  // 底部安全区让位（系统通知页同款底栏共享组件透传）
+  @StorageLink('bottomBarInsetVp') bottomBarInset: number = 0;
   // 模糊出图开关（IMMERSIVE 变体门控，绝对偏移驱动）
   @State reportBarScrolled: boolean = false;
   // 返回圆钮形态动画（design §3.4 两段窗口）：chevron_left ↔ chevron_left_circle（各 420ms），
@@ -934,6 +937,21 @@ export struct ReportAdminPage {
     this.selectedKeys = [];
   }
 
+  // 常规态「全选」：一键进入选择态并选中当前页全部聚合卡（批量台账清理入口，
+  // 与系统通知页底栏「删除」位同构——举报台账无「已读」语义，按真实动作映射）
+  private enterSelectAll(): void {
+    if (this.groups.length === 0) {
+      safeShowToast(this.getUIContext(), { message: '当前没有可删除的记录' });
+      return;
+    }
+    this.selectMode = true;
+    const next: string[] = [];
+    for (const g of this.groups) {
+      next.push(g.key);
+    }
+    this.selectedKeys = next;
+  }
+
   private toggleSelect(g: ReportGroup): void {
     const next: string[] = this.selectedKeys.slice();
     const at: number = next.indexOf(g.key);
@@ -1028,10 +1046,10 @@ export struct ReportAdminPage {
     + LayoutTokens.segmentBarHeight * 2 + SpaceTokens.sm + LayoutTokens.segmentBarShadowRoom;
 
 
-  // 标题栏：导航行（标题 + 操作按钮）驻 stackBuilder；双分段栏 2026-11-22 搬回
+  // 标题栏：导航行（标题）驻 stackBuilder；双分段栏 2026-11-22 搬回
   // bottomBuilder（见 segBars/reportTitleBarOptions——uiMaterial 只在标题栏子树出图）。
-  // 全屏沉浸布局下标题栏不代为避让状态栏：由本 Builder 手动下移（避让只此一处，
-  // 内容区不再补 statusBarHeight），实测高度供列表让位使用。
+  // 右上角删除/全选/取消入口 2026-11-29 退役（用户拍板）：操作迁到「系统通知」同款
+  // 居中悬浮胶囊底栏（normalActionBar/selectActionBar），退出选择走选择态返回键 xmark。
   @Builder
   pageTitleBar(): void {
     // 裸用 GlassTitleRow（与其他页一致）：MINI 槽 56 内承载，不手写 padding——
@@ -1041,66 +1059,9 @@ export struct ReportAdminPage {
       GlassTitleRow({
         title: '举报中心',
         serif: true,
-        hasActions: true,
-        actions: (): void => { this.adminTitleActions(); },
       })
       .width('100%')
     }
-  }
-
-  // 标题行右侧动作分流（选择态/常规态）——供 GlassTitleRow actions 槽引用
-  @Builder
-  adminTitleActions(): void {
-    if (this.selectMode) {
-      this.selectActions()
-    } else {
-      this.normalActions()
-    }
-  }
-
-  // 常规态右上角：删除（进入多选）
-  @Builder
-  normalActions(): void {
-    Text('删除')
-      .fontSize(TypeTokens.callout.size)
-      .fontFamily(TypeTokens.fontFamily)
-      .fontColor(ColorTokens.danger)
-      .textAlign(TextAlign.Center)
-      .constraintSize({ minWidth: LayoutTokens.minTouchTarget })
-      .height(LayoutTokens.minTouchTarget)
-      .onClick((): void => { this.enterSelect(); })
-  }
-
-  // 选择态右上角：取消 / 全选 / 删除选中
-  @Builder
-  selectActions(): void {
-    Row({ space: SpaceTokens.sm }) {
-      Text('取消')
-        .fontSize(TypeTokens.callout.size)
-        .fontFamily(TypeTokens.fontFamily)
-        .fontColor(ColorTokens.secondary)
-        .height(LayoutTokens.minTouchTarget)
-        .onClick((): void => { this.exitSelect(); })
-
-      Text(this.allSelected() ? '取消全选' : '全选')
-        .fontSize(TypeTokens.callout.size)
-        .fontFamily(TypeTokens.fontFamily)
-        .fontColor(ColorTokens.brand)
-        .height(LayoutTokens.minTouchTarget)
-        .onClick((): void => { this.toggleSelectAll(); })
-
-      // 未选中时仍可点（confirmDelete 会提示「请先选择要删除的信息」），所以字色不能低于 AA：
-      // quaternary #9E9EA3 在卡片底上只有 2.49:1；tertiary 在卡片/画布底上为 5.10–5.46（深色 5.74–6.46），
-      // 视觉上依旧「弱化」但不失效。
-      Text(this.selectedCount() > 0 ? '删除 ' + String(this.selectedCount()) : '删除')
-        .fontSize(TypeTokens.callout.size)
-        .fontFamily(TypeTokens.fontFamily)
-        .fontWeight(TypeTokens.headline.weight)
-        .fontColor(this.selectedCount() > 0 ? ColorTokens.danger : ColorTokens.tertiary)
-        .height(LayoutTokens.minTouchTarget)
-        .onClick((): void => { this.confirmDelete(); })
-    }
-    .alignItems(VerticalAlign.Center)
   }
 
   // 双分段栏：上「板块」（被举报对象类型：帖子/评论/用户），下「状态」（该板块内的状态）。
@@ -1635,35 +1596,46 @@ export struct ReportAdminPage {
         materialLevel: HDS_MATERIAL_LEVEL_EXQUISITE,
       } as SystemMaterialParams;
     }
-    const backContent: HdsNavigationIconOptions = {
-      // 形态变化：chevron_left → chevron_left_circle（C-ICON-MORPH@1 back 配对）。
-      // 官方槽无 if 分支：morph 驱动 icon 换资源、animActive 只作 Replace 开关；
-      // 420ms 仅切 morph（窗口内重建播放反向），840ms 才关 animActive。
-      icon: new SymbolGlyphModifier(
-        this.backMorph ? resolveActionIconMorph('back') : resolveActionIcon('back'))
-        .fontSize(24).fontColor([ColorTokens.primary])
-        .symbolEffect(new ReplaceSymbolEffect(), this.backAnimActive),
-      label: '返回',
-      action: (): void => {
-        // 防连点：只认第一次，避免重复 back 与动画叠加
-        if (this.backTapLocked) {
-          return;
-        }
-        this.backTapLocked = true;
-        this.backMorph = true;
-        this.backAnimActive = true;
-        this.backNavTimer = setTimeout((): void => {
-          this.getUIContext().getRouter().back();
-        }, 260);
-        this.backForwardTimer = setTimeout((): void => {
-          this.backMorph = false;
-        }, 420);
-        this.backReverseTimer = setTimeout((): void => {
-          this.backAnimActive = false;
-          this.backTapLocked = false;
-        }, 840);
-      },
-    };
+    // 选择态：返回键换 xmark「退出选择」（与系统通知页同款）——原右上角「取消」入口
+    // 已随删除入口一起退役（2026-11-29 用户拍板迁底栏）。
+    let backContent: HdsNavigationIconOptions;
+    if (this.selectMode) {
+      backContent = {
+        icon: $r('sys.symbol.xmark'),
+        label: '退出选择',
+        action: (): void => { this.exitSelect(); },
+      } as HdsNavigationIconOptions;
+    } else {
+      backContent = {
+        // 形态变化：chevron_left → chevron_left_circle（C-ICON-MORPH@1 back 配对）。
+        // 官方槽无 if 分支：morph 驱动 icon 换资源、animActive 只作 Replace 开关；
+        // 420ms 仅切 morph（窗口内重建播放反向），840ms 才关 animActive。
+        icon: new SymbolGlyphModifier(
+          this.backMorph ? resolveActionIconMorph('back') : resolveActionIcon('back'))
+          .fontSize(24).fontColor([ColorTokens.primary])
+          .symbolEffect(new ReplaceSymbolEffect(), this.backAnimActive),
+        label: '返回',
+        action: (): void => {
+          // 防连点：只认第一次，避免重复 back 与动画叠加
+          if (this.backTapLocked) {
+            return;
+          }
+          this.backTapLocked = true;
+          this.backMorph = true;
+          this.backAnimActive = true;
+          this.backNavTimer = setTimeout((): void => {
+            this.getUIContext().getRouter().back();
+          }, 260);
+          this.backForwardTimer = setTimeout((): void => {
+            this.backMorph = false;
+          }, 420);
+          this.backReverseTimer = setTimeout((): void => {
+            this.backAnimActive = false;
+            this.backTapLocked = false;
+          }, 840);
+        },
+      } as HdsNavigationIconOptions;
+    }
     const backIcon: HdsNavigationBackButtonItemOptions = backContent;
     // ✅ 2026-11-22 双分段栏搬回 bottomBuilder（130vp = 顶净空14 + 两行40×2 + 间距8 + 底净空28，
     // 高度自主不受 content 76vp 钳制）——与圈子详情合体列同款；材质站上栏级 EXQUISITE 玻璃。
@@ -1684,59 +1656,111 @@ export struct ReportAdminPage {
     };
   }
 
+  // 常规态底栏（系统通知页同款居中悬浮胶囊）：删除（进多选）| 全选（进多选并全选当前页）。
+  // 举报台账无「已读」语义，两钮按真实动作映射；退出选择走选择态返回键 xmark。
+  @Builder
+  normalActionBar(): void {
+    NoticeStyleActionBar({
+      primarySymbol: $r('sys.symbol.trash'),
+      primaryLabel: '删除',
+      primaryEnabled: this.groups.length > 0,
+      secondarySymbol: $r('sys.symbol.checkmark_square_on_square'),
+      secondaryLabel: '全选',
+      secondaryEnabled: this.groups.length > 0,
+      bottomInset: this.bottomBarInset,
+      onPrimary: (): void => { this.enterSelect(); },
+      onSecondary: (): void => { this.enterSelectAll(); },
+    });
+  }
+
+  // 选择态底栏：删除 N | 全选/取消全选
+  @Builder
+  selectActionBar(): void {
+    NoticeStyleActionBar({
+      primarySymbol: $r('sys.symbol.trash'),
+      primaryLabel: this.selectedCount() > 0 ? '删除 ' + String(this.selectedCount()) : '删除',
+      primaryEnabled: this.selectedCount() > 0 && !this.deleting,
+      secondarySymbol: $r('sys.symbol.checkmark_square_on_square'),
+      secondaryLabel: this.allSelected() ? '取消全选' : '全选',
+      secondaryEnabled: this.groups.length > 0 && !this.deleting,
+      bottomInset: this.bottomBarInset,
+      onPrimary: (): void => { this.confirmDelete(); },
+      onSecondary: (): void => { this.toggleSelectAll(); },
+    });
+  }
+
   build() {
-    // 穿底三件套（序位③）：HdsNavigation 顶栏驻留（导航行 + 两个分段栏），内容区只剩列表三态。
-    HdsNavigation() {
-      Column() {
-        // 双分段栏已搬进 bottomBuilder（见 segBars/reportTitleBarOptions，2026-11-22）：
-        // 站上栏级 EXQUISITE 材质与首页同源；内容区只剩列表三态。
-        // 三态与列表统一包在 Refresh + Scroll 里：空态 / 错误态也能下拉刷新。
-        // 全屏沉浸壳内列表一律用 Scroll（List/WaterFlow/Grid 的滚动终点会被底部非安全区钳制）。
-        Refresh({ refreshing: $$this.isRefreshing, builder: this.refreshBuilder }) {
-          Scroll(this.reportScroller) {
-            Column() {
-              this.stateArea()
+    // 底栏 = 系统通知页同款居中悬浮胶囊（2026-11-29 用户拍板）：删除入口从标题栏
+    // 右上角迁入。Dock 同款通道——全宽玻璃条作为根 Stack 底部子节点。
+    Stack({ alignContent: Alignment.Bottom }) {
+      // 穿底三件套（序位③）：HdsNavigation 顶栏驻留（导航行 + 两个分段栏），内容区只剩列表三态。
+      HdsNavigation() {
+        Column() {
+          // 双分段栏已搬进 bottomBuilder（见 segBars/reportTitleBarOptions，2026-11-22）：
+          // 站上栏级 EXQUISITE 材质与首页同源；内容区只剩列表三态。
+          // 三态与列表统一包在 Refresh + Scroll 里：空态 / 错误态也能下拉刷新。
+          // 全屏沉浸壳内列表一律用 Scroll（List/WaterFlow/Grid 的滚动终点会被底部非安全区钳制）。
+          Refresh({ refreshing: $$this.isRefreshing, builder: this.refreshBuilder }) {
+            Scroll(this.reportScroller) {
+              Column() {
+                this.stateArea()
+              }
+              .width('100%')
+              .constraintSize({ minHeight: '100%' })
+              .justifyContent(this.stateCentered() ? FlexAlign.Center : FlexAlign.Start)
+              // 顶部让位穿底标题栏（statusBar + 导航行 + bottomBuilder 双分段列）：分段栏搬进
+              // 标题栏后让位移交给列表（2026-11-22）；底部补底栏让位（删除入口迁底栏后，
+              // 最后一张卡的处置按钮不能被胶囊压住）。
+              .padding({
+                left: SpaceTokens.pageCompact,
+                right: SpaceTokens.pageCompact,
+                top: this.reportListInset(),
+                bottom: NOTICE_STYLE_BAR_HEIGHT_VP + SpaceTokens.md + this.bottomBarInset + SpaceTokens.x2l,
+              })
             }
+            .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+            .onDidScroll((): void => { this.syncReportScroll(); })
+            .onScrollStop((): void => { this.syncReportScroll(); })
+            .layoutWeight(1)
             .width('100%')
-            .constraintSize({ minHeight: '100%' })
-            .justifyContent(this.stateCentered() ? FlexAlign.Center : FlexAlign.Start)
-            // 顶部让位穿底标题栏（statusBar + 导航行 + bottomBuilder 双分段列）：分段栏搬进
-            // 标题栏后让位移交给列表（2026-11-22）
-            .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: this.reportListInset(), bottom: SpaceTokens.x2l })
+            .scrollBar(BarState.Off)
+            .onScrollEdge((edge: Edge): void => {
+              if (edge === Edge.Bottom) {
+                this.loadMore();
+              }
+            })
           }
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-          .onDidScroll((): void => { this.syncReportScroll(); })
-          .onScrollStop((): void => { this.syncReportScroll(); })
+          .onRefreshing((): void => { this.beginRefresh(); })
           .layoutWeight(1)
           .width('100%')
-          .scrollBar(BarState.Off)
-          .onScrollEdge((edge: Edge): void => {
-            if (edge === Edge.Bottom) {
-              this.loadMore();
-            }
-          })
         }
-        .onRefreshing((): void => { this.beginRefresh(); })
-        .layoutWeight(1)
         .width('100%')
+        .height('100%')
+        // 底部避让：三键导航条下最后一张卡的处置按钮不能被压住
+        // （顶部避让已由标题栏承担，此处不再补 statusBarHeight —— 避让只此一处）
+        .padding({ bottom: bottomNavInset() })
+        .backgroundColor(ColorTokens.canvas)
+        .alignItems(HorizontalAlign.Start)
       }
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .titleBar(this.reportTitleBarOptions())
+      // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。
+      .mode(NavigationMode.Stack)
+      // 滚动源绑定：列表驱动栏体渐变模糊（§7.6.12）
+      .bindToScrollable([this.reportScroller])
       .width('100%')
       .height('100%')
-      // 底部避让：三键导航条下最后一张卡的处置按钮不能被压住
-      // （顶部避让已由标题栏承担，此处不再补 statusBarHeight —— 避让只此一处）
-      .padding({ bottom: bottomNavInset() })
       .backgroundColor(ColorTokens.canvas)
-      .alignItems(HorizontalAlign.Start)
+
+      // 底栏：常规态/选择态两套动作（条件渲染放 Stack 内，避免 @Builder 根级 if 吞节点）
+      if (this.selectMode) {
+        this.selectActionBar()
+      } else {
+        this.normalActionBar()
+      }
     }
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .titleBar(this.reportTitleBarOptions())
-    // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。
-    .mode(NavigationMode.Stack)
-    // 滚动源绑定：列表驱动栏体渐变模糊（§7.6.12）
-    .bindToScrollable([this.reportScroller])
     .width('100%')
     .height('100%')
-    .backgroundColor(ColorTokens.canvas)
     .transition(buildPageTransition())
   }
 }

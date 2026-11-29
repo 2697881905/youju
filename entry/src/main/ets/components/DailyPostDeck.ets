@@ -115,7 +115,7 @@ struct DeckSlotCard {
       return '辩论投票';
     }
     if (genre === 'share') {
-      return '经验分享';
+      return '随记';
     }
     return '今日内容';
   }

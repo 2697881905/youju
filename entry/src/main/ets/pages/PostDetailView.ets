@@ -161,21 +161,15 @@ interface MoreActionEntry {
   action: () => void;
 }
 
+// 详情页体裁 chip 二值化（2026-11-29 用户拍板）：与发布流「干货 / 随记」两段口径对齐。
+// share 系（跳过 AI 整理的轻量分享）→ 随记，其余（AI 整理出的干货子体裁）→ 干货。
+// 图标改走华为官方符号库 sys.symbol（notepad 便签 / wand_and_stars 魔法棒，与发布
+// 意图卡同一对官方图标）；细分体裁（测评/避坑/实操/辩论）不再作为详情页标签展示。
 function genreMeta(genre?: Genre): GenreMeta {
-  switch (genre) {
-    case 'review':
-      return { label: '测评报告', iconRes: $r('app.media.genre_review') };
-    case 'pitfall':
-      return { label: '避坑指南', iconRes: $r('app.media.genre_pitfall') };
-    case 'tutorial':
-      return { label: '实操教程', iconRes: $r('app.media.genre_tutorial') };
-    case 'debate':
-      return { label: '辩论投票', iconRes: $r('app.media.genre_debate') };
-    case 'share':
-      return { label: '经验分享', iconRes: $r('app.media.genre_share') };
-    default:
-      return { label: '经验分享', iconRes: $r('app.media.genre_share') };
+  if (genre === 'share') {
+    return { label: '随记', iconRes: $r('sys.symbol.notepad') };
   }
+  return { label: '干货', iconRes: $r('sys.symbol.wand_and_stars') };
 }
 
 // 帖子详情「主体视图」：router 壳（pages/DetailPage）与 Navigation 壳（pages/PostDetailDestination）共用。
@@ -2052,6 +2046,7 @@ export struct PostDetailView {
             title: this.intent.title,
             genreLabel: genreMeta(this.intent.genre as Genre).label,
             genreIcon: genreMeta(this.intent.genre as Genre).iconRes,
+            genreIconIsSymbol: true,
             tags: this.intent.tags,
             authorName: this.intent.authorName,
             authorAvatar: this.intent.authorAvatar,
@@ -2271,6 +2266,7 @@ export struct PostDetailView {
           title: this.dp().title ?? '',
           genreLabel: genreMeta(this.dp().genre).label,
           genreIcon: genreMeta(this.dp().genre).iconRes,
+          genreIconIsSymbol: true,
           tags: this.dp().tags ?? [],
           authorName: this.authorName(),
           authorAvatar: this.authorAvatar(),

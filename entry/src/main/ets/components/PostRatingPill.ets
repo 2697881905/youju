@@ -180,6 +180,7 @@ export struct PostRatingPill {
     .alignItems(this.gripAligned ? HorizontalAlign.End : HorizontalAlign.Start)
   }
 
-  // 与 DetailPostHeader 同款握持手适配：右手握持整组居右
+  // 智感握姿：评分胶囊所在端由 gripOnRight 决定（false=左手/未握持→左端，true=右手→右端），
+  // 展开打分条按所在端对齐（与 DetailPostHeader 的 translate 互换口径一致）。
   @StorageProp('gripOnRight') gripAligned: boolean = false;
 }

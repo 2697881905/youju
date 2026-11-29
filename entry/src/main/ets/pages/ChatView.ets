@@ -22,7 +22,7 @@ import { AppModalController } from '../utils/modal';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { ImageViewer } from '../components/ImageViewer';
 import { OVERLAY_GUARD_CHAT, registerOverlayBackGuard, unregisterOverlayBackGuard } from '../utils/overlayBackGuard';
-import { ComponentContent, KeyboardAvoidMode } from '@kit.ArkUI';
+import { ComponentContent, KeyboardAvoidMode, SymbolGlyphModifier } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -43,12 +43,10 @@ import type {
   HdsNavigationTitleBarOptions,
   TitleBarContentOptions,
   TitleBarStyleOptions,
-
-
-
-
   HdsNavigationBackButtonItemOptions,
-
+  HdsNavigationMenuItemOptions,
+  HdsNavigationIconOptions,
+  HdsNavigationMenuContentOptions,
 } from '@kit.UIDesignKit';
 // 栏级沉浸光感：与「我的」/首页同一对字段、同一门禁（基准 §7.6.29）。
 // 档位传数值字面量而非 hdsMaterial 枚举 —— hdsMaterial 模块在 API 22 上不存在，值 import 即崩。
@@ -1312,6 +1310,7 @@ export struct ChatView {
     const style: TitleBarStyleOptions = buildGlassTitleBarStyle({
       scrolledBlur: (): boolean => this.chatBarScrolled,
       writeScrollEffectStyle: true,
+      menuIconColor: ColorTokens.primary,
     });
     const backIcon: HdsNavigationBackButtonItemOptions = buildGlassBackIcon((): void => {
       this.backAction();
@@ -1320,6 +1319,9 @@ export struct ChatView {
       stackBuilder: (): void => { this.chatHdsTopRow(); },
       backIcon: backIcon,
     };
+    // 举报入口迁官方 content.menu 圆钮（2026-11-29 用户拍板：图标钮 + 沉浸玻璃配方）。
+    // 栏级 EXQUISITE 材质由 buildGlassTitleBarStyle 承担，圆钮自动获得玻璃珠折射。
+    content.menu = { value: this.chatReportMenuItems() } as HdsNavigationMenuContentOptions;
     const options: HdsNavigationTitleBarOptions = {
       content: content,
       style: style,
@@ -1331,7 +1333,23 @@ export struct ChatView {
     return options;
   }
 
-  // 全屏图片查看器：支持双击/捏合缩放、拖动平移、单击或按钮关闭。
+  // 官方 content.menu 举报圆钮：华为官方符号库 exclamationmark_triangle（警告三角 = 举报/
+  // 报告问题），40vp 圆 + 栏级 EXQUISITE 折射玻璃珠（与消息页「全部已读」、首页搜索钮同构）。
+  // 原文字胶囊退役；label 承担无障碍文本（官方圆钮只有图标槽）。
+  private chatReportMenuItems(): Array<HdsNavigationMenuItemOptions> {
+    const reportContent: HdsNavigationIconOptions = {
+      icon: new SymbolGlyphModifier($r('sys.symbol.exclamationmark_triangle'))
+        .fontSize(24)
+        .fontColor([ColorTokens.primary]),
+      label: '举报',
+      action: (): void => {
+        if (this.peerId > 0) {
+          this.openUserReport();
+        }
+      },
+    };
+    return [{ content: reportContent }];
+  }
   // 视频播放已解耦为独立页面（VideoPlayerPage / Navigation 'VideoPlayer'），聊天页无内嵌播放器。
   @Builder
   chatImageViewerOverlay() {
@@ -1343,7 +1361,8 @@ export struct ChatView {
     }
   }
 
-  // 顶栏内容（不含外层尺寸）：对端头像/昵称（点击跳主页）+ 举报入口（审核要求：聊天模块提供举报渠道）。
+  // 顶栏内容（不含外层尺寸）：对端头像/昵称（点击跳主页）。
+  // 举报入口已迁官方 content.menu 圆钮（见 chatReportMenuItems）。
   // 返回键不再由这里画 —— 独立页走 HdsNavigation 的官方 backIcon（见 chatTitleBarOptions），
   // 分栏右栏 embedded 本来就没有可返回层级，由 hideBackButton(this.embedded) 藏掉。
   @Builder
@@ -1360,23 +1379,6 @@ export struct ChatView {
     .onClick(() => {
       this.goPeer();
     });
-    Text('举报')
-      // 胶囊形态对齐圈子页「发现圈子」：caption + secondary 文字、36vp 高、md 内边距、
-      // sunken 灰底（主题自适应，替代玻璃材质——用户拍板这两颗钮不上材质）+ pill 圆角
-      .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-      .fontWeight(TypeTokens.caption.weight)
-      .fontColor(ColorTokens.secondary)
-      .height(LayoutTokens.segmentedHeight)
-      .padding({ left: SpaceTokens.md, right: SpaceTokens.md })
-      .textAlign(TextAlign.Center)
-      .backgroundColor(ColorTokens.sunken)
-      .borderRadius(RadiusTokens.pill)
-      .accessibilityText('举报该联系人或聊天内容')
-      .onClick(() => {
-        if (this.peerId > 0) {
-          this.openUserReport();
-        }
-      });
   }
 
   // HDS stackBuilder 行：撑满 MINI 标题区（系统定值；行高不足时区域余量变成栏内空隙，
@@ -1384,6 +1386,8 @@ export struct ChatView {
   // ⚠️ 左侧留白必须让开官方返回键：这一行的 chatTopRowContent 里那条对端 Row 带 layoutWeight(1)
   // 且挂了 onClick(goPeer)，它会铺满整行并**盖在返回键之上把点击吃掉**（真机实证：点返回键
   // 跳到了对端主页）。返回键占 16~56vp（40vp 圆 + 16vp 左内缩），所以内容从 64vp 起。
+  // ⚠️ 右侧同理让开官方 content.menu 举报圆钮（16vp 右内缩 + 40vp 圆 = 56vp，留 64 与左侧对称）：
+  // 不让位时对端 Row 会盖住圆钮，点举报会跳到对端主页。
   private chatHdsLeftInset(): number {
     return this.embedded ? 8 : 64;
   }
@@ -1395,7 +1399,7 @@ export struct ChatView {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: this.chatHdsLeftInset(), right: 8 })
+    .padding({ left: this.chatHdsLeftInset(), right: 64 })
   }
 
   // 旧自绘顶栏（embedded 分栏专用）：原 Row 规格 + 名字下方细分隔线

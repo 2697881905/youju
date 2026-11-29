@@ -19,20 +19,11 @@ import { IconTokens } from '../design/tokens/icon';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { RadiusTokens } from '../design/tokens/radius';
 import { TypeTokens } from '../design/tokens/type';
-import { isSystemMaterialActive, NoticeBarMaterialModifier } from '../utils/immersiveMaterial';
+import { NoticeStyleActionBar, NOTICE_STYLE_BAR_HEIGHT_VP } from '../design/components/NoticeStyleActionBar';
 
 
 const PAGE_SIZE: number = 50;
-// 底栏几何 = 系统「信息」App 通知页底栏真机实测（2026-11-29 dumpLayout，逐层）：
-// 背板 176×56、侧 padding 12、两颗 Button 等宽铺满零间隙、内层按压面内缩 2、图标 24、图标-文字间距 2。
-// 这些值在系统件里没有共享 token（HdsActionBar 是纯图标栏、无文字 label，信息 App 也未用它），
-// 故本页自立常量并钉住实测出处；改任一项前先复量信息 App。
-const NOTICE_BOTTOM_BAR_WIDTH_VP: number = 176;
-const NOTICE_BOTTOM_BAR_HEIGHT_VP: number = 56;
-const NOTICE_BAR_SIDE_PADDING_VP: number = 12;
-const NOTICE_ACTION_PRESS_INSET_VP: number = 2;
-const NOTICE_ACTION_ICON_GAP_VP: number = 2;
-const NOTICE_BAR_BLUR_RADIUS_VP: number = 40;
+
 
 
 @Entry
@@ -402,108 +393,38 @@ export struct SystemNoticePage {
     }
   }
 
-  // 底栏 = 系统「信息」App 通知页底栏真机逐层复刻（2026-11-29 dumpLayout）：
-  // 背板 Row 176×56 + 侧 padding 12；两颗官方 Button 等宽铺满内宽、零间隙；
-  // 外层 Button 满背板高、stateEffect 关，承载点击与可访问性文本；
-  // 内层 Button 靠外层 padding 内缩 2vp、stateEffect 开，作按压态面；
-  // 内容 Column = 图标 24 + 间距 2 + navLabel。禁用态 = enabled(false) + tertiary 灰。
+  // 底栏 = 系统「信息」App 通知页同款居中悬浮胶囊（2026-11-29 提取到共享组件
+  // NoticeStyleActionBar，举报中心复用同一配方）：形态/材质/尺寸逐项同款，
+  // 常规态 = 全部已读 | 删除（进多选），选择态 = 删除 | 全选/取消全选。
   @Builder
   bottomBar(): void {
-    Row() {
-      Button({ type: ButtonType.Normal, stateEffect: false }) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Column({ space: NOTICE_ACTION_ICON_GAP_VP }) {
-            SymbolGlyph(this.selecting ? $r('sys.symbol.trash') : $r('sys.symbol.checkmark_square_on_square'))
-              .fontSize(IconTokens.tabBar)
-              .fontColor([this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
-            Text(this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'))
-              .fontSize(TypeTokens.navLabel.size)
-              .fontFamily(TypeTokens.fontFamily)
-              .fontColor(this.primaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
+    NoticeStyleActionBar({
+      primarySymbol: this.selecting
+        ? $r('sys.symbol.trash')
+        : $r('sys.symbol.checkmark_square_on_square'),
+      primaryLabel: this.selecting ? '删除' : (this.markingAll ? '标记中…' : '全部已读'),
+      primaryEnabled: this.primaryActionEnabled(),
+      secondarySymbol: this.selecting
+        ? $r('sys.symbol.checkmark_square_on_square')
+        : $r('sys.symbol.trash'),
+      secondaryLabel: this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除',
+      secondaryEnabled: this.secondaryActionEnabled(),
+      bottomInset: this.bottomBarInset,
+      onPrimary: (): void => {
+        if (this.selecting) {
+          this.deleteSelected();
+        } else {
+          this.onMarkAllPressed();
         }
-        .width('100%')
-        .height('100%')
-        .padding(0)
-        .backgroundColor(Color.Transparent)
-        .borderWidth(0)
-        .borderRadius(RadiusTokens.lg)
-        // onClick 挂在接收触摸的内层 Button：内层是系统件、自带点按识别器，
-        // 挂外层要依赖点击向外传递，不稳妥。
-        .enabled(this.primaryActionEnabled())
-        .onClick((): void => {
-          if (this.selecting) {
-            this.deleteSelected();
-          } else {
-            this.onMarkAllPressed();
-          }
-        })
-      }
-      .layoutWeight(1)
-      .height('100%')
-      .padding(NOTICE_ACTION_PRESS_INSET_VP)
-      .backgroundColor(Color.Transparent)
-      .borderWidth(0)
-      .enabled(this.primaryActionEnabled())
-      .accessibilityText(this.selecting ? '删除' : '全部已读')
-
-      Button({ type: ButtonType.Normal, stateEffect: false }) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Column({ space: NOTICE_ACTION_ICON_GAP_VP }) {
-            SymbolGlyph(this.selecting ? $r('sys.symbol.checkmark_square_on_square') : $r('sys.symbol.trash'))
-              .fontSize(IconTokens.tabBar)
-              .fontColor([this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary])
-            Text(this.selecting ? (this.allSelected() ? '取消全选' : '全选') : '删除')
-              .fontSize(TypeTokens.navLabel.size)
-              .fontFamily(TypeTokens.fontFamily)
-              .fontColor(this.secondaryActionEnabled() ? ColorTokens.primary : ColorTokens.tertiary)
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
+      },
+      onSecondary: (): void => {
+        if (this.selecting) {
+          this.toggleSelectAll();
+        } else {
+          this.enterSelection();
         }
-        .width('100%')
-        .height('100%')
-        .padding(0)
-        .backgroundColor(Color.Transparent)
-        .borderWidth(0)
-        .borderRadius(RadiusTokens.lg)
-        .enabled(this.secondaryActionEnabled())
-        .onClick((): void => {
-          if (this.selecting) {
-            this.toggleSelectAll();
-          } else {
-            this.enterSelection();
-          }
-        })
-      }
-      .layoutWeight(1)
-      .height('100%')
-      .padding(NOTICE_ACTION_PRESS_INSET_VP)
-      .backgroundColor(Color.Transparent)
-      .borderWidth(0)
-      .enabled(this.secondaryActionEnabled())
-      .accessibilityText(this.selecting ? '全选' : '删除')
-    }
-    .width(NOTICE_BOTTOM_BAR_WIDTH_VP)
-    .height(NOTICE_BOTTOM_BAR_HEIGHT_VP)
-    .padding({ left: NOTICE_BAR_SIDE_PADDING_VP, right: NOTICE_BAR_SIDE_PADDING_VP })
-    .margin({ bottom: this.bottomBarInset + SpaceTokens.md })
-    .borderRadius(RadiusTokens.pill)
-    // 材质双轨：API 26+ 走沉浸光感 THIN 档（NoticeBarMaterialModifier，场景规范「底部悬浮」），
-    // 生效时撤掉自绘模糊与兜底色让位给系统材质（官方 FAQ：背景模糊会遮挡材质效果）；
-    // 门禁不通过回退信息App同款高透光配方：backgroundEffect 纯高斯 + 8% scrim
-    // （backgroundBlurStyle 深色暗罩会把 scrim 与透光一起压没，#F028282C 实测只 +4 阶）。
-    .attributeModifier(new NoticeBarMaterialModifier())
-    .backgroundEffect({ radius: isSystemMaterialActive() ? 0 : NOTICE_BAR_BLUR_RADIUS_VP })
-    .backgroundColor(isSystemMaterialActive() ? Color.Transparent : ColorTokens.noticeBarSurface)
-    .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
-    .clip(true)
+      },
+    });
   }
 
   build() {
@@ -524,7 +445,7 @@ export struct SystemNoticePage {
                   top: this.statusBarHeight + HDS_MINI_BAR_ROW_VP,
                   left: SpaceTokens.pageCompact,
                   right: SpaceTokens.pageCompact,
-                  bottom: NOTICE_BOTTOM_BAR_HEIGHT_VP + SpaceTokens.md + this.bottomBarInset,
+                  bottom: NOTICE_STYLE_BAR_HEIGHT_VP + SpaceTokens.md + this.bottomBarInset,
                 })
             }
             .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })

@@ -110,6 +110,12 @@ export struct UserProfileView {
   @State error: string = '';
   @State ready: boolean = false;
   @State profilePresented: boolean = false;
+  // 空态定高配方（与「我的」页同款）：内容区实测高（HdsNavigation 内容区 = 窗口高）与
+  // 资料卡实测高之差 = 空态/加载态占位高。仅 constraintSize minHeight 管不住内层
+  // PostCollectionState 的 height('100%')（父自适应+子 100% 时 100% 解析为 List 视口高，
+  // 提示信息锚到屏幕底，2026-11-25「我的」页真机 UI 树实测同款根因）。
+  @State contentViewportVp: number = 0;
+  @State profileBlockMeasuredVp: number = 0;
   @State followPending: boolean = false;
   @State followPulse: boolean = false;
   // 举报用户（防骚扰/违规账号；targetType='user'，复用聊天举报链路）
@@ -555,6 +561,14 @@ export struct UserProfileView {
     return this.statusBarHeight + HDS_MINI_BAR_ROW_VP;
   }
 
+  // 空/加载态定高 = 可视内容区高：视口高 − 顶栏让位（状态栏 + 56vp）− 资料卡实测高。
+  // 与「我的」页 emptyStateHeightVp 同口径：外层直接 .height(定值)，内层 100% 才解析为
+  // 该值、提示信息居中于可视内容区；下限 160 防御首帧实测为 0 导致的塌陷。
+  private emptyStateHeightVp(): number {
+    const viewport: number = this.contentViewportVp > 0 ? this.contentViewportVp : 800;
+    return Math.max(160, viewport - this.userProfileListInset() - this.profileBlockMeasuredVp);
+  }
+
   // 导航行（昵称居中）：GlassTitleRow serif 形态承担居中样板与返回键让位；
   // 「更多」已迁 content.menu 官方圆钮（栏级玻璃珠）
   @Builder
@@ -594,6 +608,11 @@ export struct UserProfileView {
         }
       }
       .width('100%')
+      // 资料卡实测高：供空态/加载态定高（可视内容区高 = 视口 − 顶栏 − 资料卡高）。
+      // Area.height 是 Length（number|string|Resource），须显式 Number() 收敛（2322 形态）。
+      .onAreaChange((_old: Area, cur: Area): void => {
+        this.profileBlockMeasuredVp = Number(cur.height);
+      })
 
     }
   }
@@ -835,6 +854,10 @@ export struct UserProfileView {
         }
         .width('100%')
         .height('100%')
+        // 内容区实测高（= 窗口高，穿底 enableComponentSafeArea:false）→ 空态定高基准。
+        .onAreaChange((_old: Area, cur: Area): void => {
+          this.contentViewportVp = Number(cur.height);
+        })
         .backgroundColor($r('app.color.bg_primary'))
 
         // 「更多」系统 Menu 弹出锚点：与标题栏「更多」官方圆钮同位（右上、MINI 栏区内）。
@@ -965,7 +988,10 @@ export struct UserProfileView {
         PostCollectionState({ loading: true });
       }
       .width('100%')
-      .constraintSize({ minHeight: 360 });
+      // 定高（而非 minHeight）：内层 PostCollectionState 是 height('100%')，父自适应时
+      // 100% 被解析为 List 视口高把容器撑到整屏、minHeight 形同虚设（见 emptyStateHeightVp）。
+      .height(this.emptyStateHeightVp())
+      .padding({ top: SpaceTokens.xl, bottom: SpaceTokens.xl })
     } else if (this.posts.length === 0) {
       Column() {
         PostCollectionState({
@@ -975,7 +1001,10 @@ export struct UserProfileView {
         });
       }
       .width('100%')
-      .constraintSize({ minHeight: 360 });
+      .height(this.emptyStateHeightVp())
+      // 92 = EmptyState 组合高 − message 行高（与「我的」页同口径）：让 message 行中心
+      // 落在可视内容区中心，而不只是组合的几何中心。
+      .padding({ top: SpaceTokens.xl, bottom: SpaceTokens.xl + 92 })
     } else {
       this.multiColumnFeed()
       if (this.finished) {
