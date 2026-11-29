@@ -194,6 +194,39 @@ describe('POST /v1/ai/polish-draft', () => {
     expect(res.status).toBe(200);
     expect(res.json.data.content).toContain('3 周');
   });
+
+  // 单位换算是等价改写（3 个月 = 90 天），拦掉会让润色不可用；只拦凭空冒出来的数
+  it('单位换算放行：三个月 → 用满九十天', async () => {
+    mockChatContent('{"title":"三个月实测","content":"用满九十天，这台笔记本最出人意料的是续航——稳稳跑赢官方标称值。键盘回弹偏软，连续码字半小时后手指容易发酸。"}');
+    const res = await req('POST', '/v1/ai/polish-draft', {
+      title: '用了三个月的笔记本',
+      content: '这台笔记本用了三个月。续航超出官方标称，这是最大惊喜。键盘手感一般，打字久了有点累。',
+      maxContent: 5000,
+    }, authHeader());
+    expect(res.status).toBe(200);
+  });
+
+  // 原文没有任何数字基数可换算 → 凭空写出的具体值必须拦（真机就出过「多出约 1.2 小时」）
+  it('凭空编造数字 → 503 且回显该数字', async () => {
+    mockChatContent('{"title":"续航实测","content":"这台笔记本跟了我三个月，全程随身出差。电池实际续航比官网标称多出约 1.2 小时；键盘偏软，打字久了略累。"}');
+    const res = await req('POST', '/v1/ai/polish-draft', {
+      title: '用了三个月的笔记本',
+      content: '这台笔记本用了三个月。续航超出官方标称，这是最大惊喜。键盘手感一般，打字久了有点累。',
+      maxContent: 5000,
+    }, authHeader());
+    expect(res.status).toBe(503);
+    expect(res.json.message).toContain('1.2');
+  });
+
+  it('量词不算数量：「一个 / 一些 / 千万不要」不触发拦截', async () => {
+    mockChatContent('{"title":"三个月实测","content":"三个月用下来，续航稳稳跑赢官方标称值——这是一个明确的惊喜。键盘回弹偏软，码字久了手指发酸，一些细节还需打磨，千万不要边充电边打游戏。"}');
+    const res = await req('POST', '/v1/ai/polish-draft', {
+      title: '用了三个月的笔记本',
+      content: '这台笔记本用了三个月。续航超出官方标称，这是最大惊喜。键盘手感一般，打字久了有点累。',
+      maxContent: 5000,
+    }, authHeader());
+    expect(res.status).toBe(200);
+  });
 });
 
 describe('上游故障留痕', () => {

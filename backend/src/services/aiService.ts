@@ -413,6 +413,28 @@ function normNum(s: string): string {
   return t.length > 0 ? t : '0';
 }
 
+// 单位换算容忍：qwen-plus 实测会把「三周」写成「过去二十一天」、「20W」写成「20 瓦」——
+// 语义没变、事实没加，只是换了计量单位。这类改写逐个拦会把润色直接拦成不可用，
+// 所以只要新数字是原文某个数字的常见换算倍数（周→天 ×7、月→天 ×30、天→小时 ×24、
+// 比例 ×100、W→mW ×1000），就按「等价改写」放行；凭空冒出来的（原文无任何数字基数）照拦。
+const CONVERT_RATIOS: number[] = [7, 24, 30, 100, 1000];
+
+function isConvertedValue(n: number, allowed: Set<string>): boolean {
+  // 只对整数做换算判定：周→天、月→天、比例 这类换算的落点都是整数。
+  // 允许小数会让「多出约 1.2 小时」被当成「8.4 的 1/7」误判放过（2026-11-29 实测踩到）。
+  if (!Number.isInteger(n)) return false;
+  for (const key of allowed) {
+    const base: number = Number(key);
+    if (!Number.isInteger(base) || base <= 0) continue;
+    for (const r of CONVERT_RATIOS) {
+      if (n === base * r || n * r === base) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 // 原文允许出现的数字集合：阿拉伯数字 + 中文数字归一化结果
 function collectNumbers(text: string): Set<string> {
   const out: Set<string> = new Set<string>();
@@ -437,14 +459,32 @@ function fabricatedNumbers(source: string, output: string): string[] {
   const allowed: Set<string> = collectNumbers(source);
   const out: string[] = [];
   const merged: string = output.replace(/(\d),(\d{3})/g, '$1$2');
-  const re = /\d+(?:\.\d+)?/g;
-  let m: RegExpExecArray | null = re.exec(merged);
+  const arabic = /\d+(?:\.\d+)?/g;
+  let m: RegExpExecArray | null = arabic.exec(merged);
   while (m !== null) {
     const n: string = normNum(m[0]);
-    if (!allowed.has(n) && out.indexOf(n) < 0) {
+    if (!allowed.has(n) && !isConvertedValue(Number(n), allowed) && out.indexOf(n) < 0) {
       out.push(n);
     }
-    m = re.exec(merged);
+    m = arabic.exec(merged);
+  }
+  // 中文数字同样是逃逸通道：实测「三个月」被润色成「用满九十天」，只查阿拉伯数字就漏了。
+  // 只认「两字以上」或单独的量级字（十/百/千/万）：单字「一/三/两」在「一个、一些、第一」里
+  // 是量词不是数量，全查会把正常改写误杀成编造；「千万」在「千万不要」里是语气词，直接放过。
+  const chinese = /[零〇一二两三四五六七八九十百千万]+/g;
+  m = chinese.exec(merged);
+  while (m !== null) {
+    const cn: string = m[0];
+    const multiChar: boolean = cn.length >= 2 && cn !== '千万';
+    const magnitude: boolean = cn.length === 1 && '十百千万'.indexOf(cn) >= 0;
+    if (multiChar || magnitude) {
+      const value: number = cnToArabic(cn);
+      const n: string = String(value);
+      if (!allowed.has(n) && !isConvertedValue(value, allowed) && out.indexOf(n) < 0) {
+        out.push(n);
+      }
+    }
+    m = chinese.exec(merged);
   }
   return out.slice(0, 3);
 }
@@ -470,7 +510,7 @@ export async function polishDraft(
     '改后：一口锅三天用下来，值不值看三点：导热快、好清洗、价格不虚高。这台都占了。',
     '交付标准：润色稿与原稿并排放，读者应一眼看出被重新写过。',
     '铁律：',
-    '1. 不改变任何事实、数字、体验或结论，禁止新增、推测、夸大；原文里没出现过的具体数字（时长、数量、金额、百分比）一律不许写，宁可模糊表述；',
+    '1. 不改变任何事实、数字、体验或结论，禁止新增、推测、夸大；原文里没出现过的具体数字（时长、数量、金额、百分比）一律不许写，宁可模糊表述；原文已有的数字原样沿用，不要换算单位（「三周」不要写成「二十一天」，「20W」不要写成「20 瓦」）；',
     '2. 禁止生成任何出处、来源、证据——证据只能由作者本人提供；',
     '3. 不堆砌感叹号与夸张词，不写套话；标题不超过 24 个字；',
     '4. 润色后的正文不超过 ' + cap + ' 个字。',
