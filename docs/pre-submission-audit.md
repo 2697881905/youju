@@ -77,7 +77,7 @@
 5. **会话数据缺 `peer` 字段时点击即抛未捕获异常**：`pages/MessagePage.ets:295` `c.peer.id`，同文件 `:365`、`:414-415` 对 `actor` 做了防御，这里漏了。`services/api.ets:925-927` 是 `as` 直转，无字段级校验。
 6. **3 个组件的定时器未纳入清理范式**：`components/SearchPanel.ets:66`、`design/components/BottomTabBar.ets:95`、`design/components/SegmentedControl.ets:98` —— 都只存句柄、只在 Up/Cancel 清，全文件**没有 `aboutToDisappear`**。SearchPanel 卸载后还会继续发联想请求。
 7. **关于页应用图标是占位**：`pages/AboutPage.ets:37-41` 用的是通用「书本」线条图标（注释自述「App 图标占位」）。审核常核对「关于页品牌信息」，建议换成 `$media:layered_image` 或现有 logo。
-8. **提审产物必须是 release product**：`build-profile.json5` 里 **`default` product 挂的是 `debug` 签名**（`:33-34`），只有 `release` product（`:58-70`，compatibleSdkVersion 6.0.0(20) / targetSdk 6.1.1(24)，挂 `release` 签名）才是提审用的。上传前确认取的是 `entry/build/release/outputs/default/entry-default-signed.hap`，不要误传 `default` / `debug` 目录下的包。
+8. **提审产物必须是 release product 的 .app 包（2026-12-01 AGC 实测拒收 .hap）**：`build-profile.json5` 里 **`default` product 挂的是 `debug` 签名**（`:33-34`），只有 `release` product（`:52-63`，compatibleSdkVersion 6.0.0(20) / targetSdk 26，挂 `release` 签名）才是提审用的。构建命令：`hvigorw --mode project -p product=release -p buildMode=release assembleApp`（⚠️ assembleApp 是**项目级任务**，`--mode module` 下报 Task not found）。上传 `build/outputs/release/HarmonyProject1-release-signed.app`；同目录 `mapping/sourceMaps.map` 上传 AGC 符号表管理供崩溃解析。注意同版本号下 debug/release 签名包不能互相覆盖安装（真机验证 release 包会要求卸载丢数据，勿试）。
 
 ---
 
