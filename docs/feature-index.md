@@ -128,6 +128,7 @@
 ### 创始成员徽标与冷启动空态（2026-11-30）
 - **User.badge 字段**（`prisma/upgrade-add-user-badge.sql`）：`VARCHAR(32) NULL`，人工授予的荣誉徽标（如「创始成员」），无授予接口——直接 SQL `UPDATE User SET badge='创始成员' WHERE id IN (...)`。下发链路：`GET /v1/auth/me`（auth.ts select 白名单）与 `GET /v1/users/:id`（followService.getUserProfile，已注销用户强制置 null）。
 - **创始成员头像框**（2026-11-30 创始人定稿「头像框而不是文字标」）：`ProfileIdentity` 在头像下层垫金色 sweep 渐变圆环（内容区 120 / 封面图 100，边缘 3vp，色标 #F6D77E→#DFA23C→#B87718），badge 非空即触发、注销用户不渲染；文字胶囊方案已移除。数据侧不变：badge 字段仅作触发，字符串值不展示。`ProfileHeader`/`Index.profileHeaderBlock`（我的页）与 `UserProfileView.profileInformation`（他人主页）已接线，空串不渲染。
+- **badge 数据链路（服务端权威，不落会话缓存）**：`ProfilePage.fetchCounts` 每次用 `getUserProfile` 结果覆盖 `this.user`（含 badge）→ 经 `$profileUser` 双向绑定驱动 Index 资料卡；`onUserChange/onPageShow/onProfileCacheChange` 三处本地缓存拷贝保留 `this.user.badge` 防覆盖闪烁。真机实证（Pocket 2，2026-11-30）：授予 id=40 后「我的」页金环完整渲染。
 - **空态 CTA 补缺**：`PostCollectionState` 新增 `emptyActionLabel/onEmptyAction`（错误路径仍固定「重试」）；「我的」页「我发布」空态挂「去发布」→ `emitTabSwitch(2)` 切发布 Tab；搜索无结果空态挂「去首页逛逛」→ `router.back()` 回首页推荐流。
 
 ### 每日一帖

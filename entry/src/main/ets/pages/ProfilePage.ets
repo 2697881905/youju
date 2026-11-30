@@ -284,6 +284,7 @@ export struct ProfilePage {
       isAdmin: u.isAdmin,
       gender: u.gender,
       bio: u.bio,
+      badge: this.user.badge,
       followTags: this.user.followTags,
     };
     if (this.ready) {
@@ -306,6 +307,7 @@ export struct ProfilePage {
         isAdmin: cached.isAdmin,
         gender: cached.gender,
         bio: cached.bio,
+        badge: this.user.badge,
         followTags: this.user.followTags,
       };
     }
@@ -325,6 +327,7 @@ export struct ProfilePage {
         isAdmin: this.user.isAdmin,
         gender: cached.gender,
         bio: cached.bio,
+        badge: this.user.badge,
         followTags: this.user.followTags,
       };
     }
@@ -374,7 +377,8 @@ export struct ProfilePage {
       this.followingCount = p.followingCount;
       this.followerCount = p.followerCount;
       this.totalLikes = p.totalLikes;
-      // 始终用后端最新数据覆盖本地缓存（昵称/头像/性别/简介）
+      // 始终用后端最新数据覆盖本地缓存（昵称/头像/性别/简介/荣誉标识）。
+      // badge 服务端权威：每次进页随 getUserProfile 刷新，不落会话缓存。
       this.user = {
         id: this.user.id,
         nickname: p.nickname,
@@ -382,6 +386,7 @@ export struct ProfilePage {
         profileBackground: p.profileBackground ?? undefined,
         gender: p.gender ?? undefined,
         bio: p.bio ?? this.user.bio,
+        badge: p.badge ?? undefined,
         followTags: this.user.followTags,
       };
     } catch (e) {
