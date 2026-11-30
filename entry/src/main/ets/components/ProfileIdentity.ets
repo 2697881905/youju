@@ -63,7 +63,7 @@ export struct ProfileIdentity {
           Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
             .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
           if (this.badge.length > 0) {
-            // 创始成员勋章挂件框（2026-11-30 定稿）：SVG 矢量资产叠加在头像上层——放射刻纹外圈
+            // 创始成员勋章挂件框（2026-11-30 候选方案，未经创始人确认不得视为定稿）：SVG 矢量资产叠加在头像上层——放射刻纹外圈
             // + 金属渐变主环 + 三枚切面宝石 + 底部绶带；头像从镂空中心透出。绶带文字用原生 Text
             // 渲染保证清晰度。资产以头像半径 57 为基准（regular 一比一，onBackground 缩放 0.825）。
             Image($r('app.media.avatar_frame_founder'))
