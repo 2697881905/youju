@@ -12,6 +12,7 @@ const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), pars
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 const STOPS = [[0, '#6E9BFF'], [0.32, '#00C6FB'], [0.62, '#2EE6D6'], [1, '#8A7BFF']];
+const RING_R = 56.5; // 主环中心线半径：内缘 53 贴合头像边缘 52
 function sample(stops, t) {
   t = Math.max(0, Math.min(0.999, t));
   for (let i = 0; i < stops.length - 1; i++) {
@@ -71,19 +72,19 @@ function frameA(p, animated) {
     GA(p)];
   const el = [];
   // 主环层（最底：核 + 镶边 + 高光 + 基线微光）
-  el.push(tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 12, filter: `url(#${p}b5)`, opacity: 0.28 }));
+  el.push(tag('circle', { r: RING_R, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 12, filter: `url(#${p}b5)`, opacity: 0.28 }));
   let core = '';
   for (let i = 0; i < 110; i++) {
     const a0 = i / 110 * 360, a1 = (i + 1) / 110 * 360;
-    const q0 = polar(64, a0), q1 = polar(64, a1);
-    core += tag('path', { d: `M ${q0[0].toFixed(1)} ${q0[1].toFixed(1)} A 64 64 0 0 1 ${q1[0].toFixed(1)} ${q1[1].toFixed(1)}`, fill: 'none', stroke: rgb(sample(STOPS, (i + 0.5) / 110)), 'stroke-width': 7 });
+    const q0 = polar(RING_R, a0), q1 = polar(RING_R, a1);
+    core += tag('path', { d: `M ${q0[0].toFixed(1)} ${q0[1].toFixed(1)} A ${RING_R} ${RING_R} 0 0 1 ${q1[0].toFixed(1)} ${q1[1].toFixed(1)}`, fill: 'none', stroke: rgb(sample(STOPS, (i + 0.5) / 110)), 'stroke-width': 7 });
   }
   el.push(core);
-  el.push(tag('circle', { r: 60.3, fill: 'none', stroke: '#062E6E', 'stroke-width': 0.7, opacity: 0.28 }));
-  el.push(tag('circle', { r: 67.7, fill: 'none', stroke: '#9FBFFF', 'stroke-width': 0.7, opacity: 0.3 }));
-  const h0 = polar(64, -12), h1 = polar(64, -96), h2 = polar(64, 28), h3 = polar(64, 118);
-  el.push(tag('path', { d: `M ${h0[0].toFixed(1)} ${h0[1].toFixed(1)} A 64 64 0 0 0 ${h1[0].toFixed(1)} ${h1[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.6, opacity: 0.5, 'stroke-linecap': 'round' }));
-  el.push(tag('path', { d: `M ${h2[0].toFixed(1)} ${h2[1].toFixed(1)} A 64 64 0 0 1 ${h3[0].toFixed(1)} ${h3[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.6, opacity: 0.16, 'stroke-linecap': 'round' }));
+  el.push(tag('circle', { r: RING_R - 3.7, fill: 'none', stroke: '#062E6E', 'stroke-width': 0.7, opacity: 0.28 }));
+  el.push(tag('circle', { r: RING_R + 3.7, fill: 'none', stroke: '#9FBFFF', 'stroke-width': 0.7, opacity: 0.3 }));
+  const h0 = polar(RING_R, -12), h1 = polar(RING_R, -96), h2 = polar(RING_R, 28), h3 = polar(RING_R, 118);
+  el.push(tag('path', { d: `M ${h0[0].toFixed(1)} ${h0[1].toFixed(1)} A ${RING_R} ${RING_R} 0 0 0 ${h1[0].toFixed(1)} ${h1[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.6, opacity: 0.5, 'stroke-linecap': 'round' }));
+  el.push(tag('path', { d: `M ${h2[0].toFixed(1)} ${h2[1].toFixed(1)} A ${RING_R} ${RING_R} 0 0 1 ${h3[0].toFixed(1)} ${h3[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.6, opacity: 0.16, 'stroke-linecap': 'round' }));
   // 背段轨道（远侧）
   el.push(tag('g', { filter: `url(#${p}b5)`, opacity: 0.16 }, tag('path', { d: BACK_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 5 })));
   el.push(tag('path', { d: BACK_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.6, opacity: 0.55 }));
@@ -98,8 +99,8 @@ function frameA(p, animated) {
   el.push(tag('path', { d: FRONT_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.8, opacity: 0.85 }));
   el.push(tag('path', { d: FRONT_D, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: 0.5, 'stroke-dasharray': '1.5 9' }));
   // 呼吸辉光
-  const halo = tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 15, filter: `url(#${p}b9)`, opacity: 0.42 })
-    + tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 9, filter: `url(#${p}b5)`, opacity: 0.5 });
+  const halo = tag('circle', { r: RING_R, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 15, filter: `url(#${p}b9)`, opacity: 0.42 })
+    + tag('circle', { r: RING_R, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 9, filter: `url(#${p}b5)`, opacity: 0.5 });
   el.push(animated ? tag('g', { class: 'breathe' }, halo) : halo);
   // 前景卫星（前半程可见）
   el.push(satCopy(p, animated, 's1', '#7FB5F5', 7.5, 8.75, '0s', true, 47.08, 7.42));
