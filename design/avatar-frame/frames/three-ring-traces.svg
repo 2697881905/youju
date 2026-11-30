@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="440" viewBox="-110 -110 220 220">
+<defs>
+<radialGradient id="av_rings3" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient>
+</defs>
+<defs><radialGradient id="av" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient><linearGradient id="g84" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FB5F5"/><stop offset="1" stop-color="#3BA0EC"/></linearGradient><linearGradient id="g73" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C9B6FF"/><stop offset="1" stop-color="#C75EA4"/></linearGradient><linearGradient id="g62" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD27F"/><stop offset="1" stop-color="#F0775C"/></linearGradient></defs>
+<circle r="52" fill="url(#av)"/>
+<circle r="84" fill="none" stroke="#5B7FFF" stroke-width="16" opacity="0.05"/>
+<circle r="84" fill="none" stroke="#5B7FFF" stroke-width="10" opacity="0.1"/>
+<path d="M 0.0 -84.0 A 84 84 0 1 1 -64.7 -53.5" fill="none" stroke="url(#g84)" stroke-width="8" stroke-linecap="round"/>
+<circle cx="-64.7" cy="-53.5" r="5.2" fill="url(#cap84)"/>
+<path d="M 17.7 -70.8 A 73 73 0 1 1 -72.9 -4.1" fill="none" stroke="url(#g73)" stroke-width="8" stroke-linecap="round"/>
+<circle cx="-72.9" cy="-4.1" r="5.2" fill="url(#cap73)"/>
+<path d="M 29.1 -54.7 A 62 62 0 1 1 -51.9 33.9" fill="none" stroke="url(#g62)" stroke-width="8" stroke-linecap="round"/>
+<circle cx="-51.9" cy="33.9" r="5.2" fill="url(#cap62)"/>
+</svg>
