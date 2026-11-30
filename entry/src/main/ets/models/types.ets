@@ -8,6 +8,7 @@ export interface User {
   profileBackground?: string;
   gender?: number;
   bio?: string;
+  badge?: string; // 荣誉徽标（如「创始成员」）；人工授予、客户端只读展示
   followTags?: string[];
   isAdmin?: boolean;
   status?: number; // 账号状态（0=封禁）；仅管理侧接口（待审列表等）返回，用于显示「已封禁」/解封
@@ -275,6 +276,7 @@ export interface UserProfile {
   profileBackground: string | null;
   bio: string | null;
   gender: number | null;
+  badge?: string | null; // 荣誉徽标（如「创始成员」）；人工授予、客户端只读展示
   postCount: number;
   followingCount: number;
   followerCount: number;

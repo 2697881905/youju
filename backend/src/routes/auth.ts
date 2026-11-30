@@ -62,6 +62,7 @@ router.get('/me', auth, asyncHandler(async (req: AuthRequest, res: Response) => 
       profileBackground: true,
       bio: true,
       gender: true,
+      badge: true,
       privacyPolicyVersion: true,
       privacyAgreedAt: true,
     },

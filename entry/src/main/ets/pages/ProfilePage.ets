@@ -6,6 +6,7 @@ import { PostCard } from '../components/PostCard';
 import { getCurrentUser } from '../utils/auth';
 import { safeShowToast } from '../utils/toast';
 import { openPostDetailViaNav, postDetailCoverOf } from '../utils/longTake/openPostDetailNav';
+import { emitTabSwitch } from '../utils/nav';
 import { gridColumnTemplate, gridColumnsForBreakpoint } from '../utils/responsive';
 import { barBottomReserve } from '../utils/cardTokens';
 import { likeStore } from '../utils/likeStore';
@@ -849,6 +850,9 @@ export struct ProfilePage {
               ? '还没有收藏过帖子'
                 : this.tabIdx === 2 ? '还没有赞过的帖子' : '还没有评论过帖子',
           emptyMessage: this.tabIdx === 0 ? '发布帖子后会显示在这里' : '',
+          // 「我发布」空态给一个明确去处：切到发布 Tab（同圈子详情空态「去发布」的机制）
+          emptyActionLabel: this.error === '' && this.tabIdx === 0 ? '去发布' : '',
+          onEmptyAction: (): void => { emitTabSwitch(2); },
           onRetry: (): void => { this.refresh(); },
         });
       }

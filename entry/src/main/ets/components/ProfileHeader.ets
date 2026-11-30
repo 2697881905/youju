@@ -17,6 +17,7 @@ export struct ProfileHeader {
   @Prop followingCount: number = 0;
   @Prop followerCount: number = 0;
   @Prop totalLikes: number = 0;
+  @Prop badge: string = '';
   @Prop onBackground: boolean = false;
   onOpenFollowing: () => void = (): void => {};
   onOpenFollowers: () => void = (): void => {};
@@ -33,6 +34,7 @@ export struct ProfileHeader {
         gender: this.gender,
         bio: this.bio,
         userId: this.userId,
+        badge: this.badge,
         onBackground: this.onBackground,
       })
       Row({ space: SpaceTokens.sm }) {

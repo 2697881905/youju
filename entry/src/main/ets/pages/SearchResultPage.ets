@@ -401,6 +401,9 @@ struct SearchResultPage {
             iconSymbol: $r('sys.symbol.magnifyingglass'),
             title: '暂时没有相关内容',
             message: '换个关键词，可能会有新发现',
+            // 无结果时给一个明确去处：返回首页推荐流（搜索页是压在首页之上的 router 页）
+            actionLabel: '去首页逛逛',
+            onAction: (): void => { this.getUIContext().getRouter().back(); },
           })
           if (this.rescueBusy) {
             Text('正在帮你换个说法…')

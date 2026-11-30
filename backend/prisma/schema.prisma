@@ -25,6 +25,7 @@ model User {
   profileBackground String? @db.LongText // 个人主页背景图 URL
   gender     Int?     @default(1) // 1-男 2-女
   bio        String?  @db.VarChar(120) // 个人简介（PRD P0-4）
+  badge      String?  @db.VarChar(32) // 人工授予的荣誉徽标（如「创始成员」）；仅经 SQL/脚本授予，客户端只读展示
   followTags Json?
   status     Int      @default(1) // 1-正常 0-封禁
   createdAt  DateTime @default(now())

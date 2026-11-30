@@ -125,6 +125,11 @@
 - **分段栏 per-segment 未读徽标**（2026-10-05）：`SegmentedControl` 新增可选 `badges` 属性（与 items 按下标对齐，缺省空数组不影响其它调用方），通知= `unreadMessageCount`、私信= `unreadDmCount`，>0 时标签右上角挂系统 Badge（红底 14，与底部页签合计红点同视觉语言，>99 自动 99+）。两个计数走同一对 AppStorage 键（`@StorageLink` 直达），MessagePage 刷新/读后即联动；底栏消息页签的合计红点口径不变（两者之和）。
 - **三类快捷筛选（赞和收藏/新增关注/评论）红点用服务端权威计数**（2026-10-05）：`GET /v1/notifications/unread-count` 新增 `byType`（六类按类型未读分布，与 `unreadCount` 同 `visibleWhere` 过滤，向后兼容旧客户端只读 count）。此前红点数由客户端从「已加载的一页列表」里数未读项——未读不在第一页时永远为 0，形同虚设。客户端 `markReadOptimistic` 对 byType 同步乐观减（随后 refreshUnread 以服务端校正）；徽标样式与分段/底栏红点统一（semantic_red、14）。
 
+### 创始成员徽标与冷启动空态（2026-11-30）
+- **User.badge 字段**（`prisma/upgrade-add-user-badge.sql`）：`VARCHAR(32) NULL`，人工授予的荣誉徽标（如「创始成员」），无授予接口——直接 SQL `UPDATE User SET badge='创始成员' WHERE id IN (...)`。下发链路：`GET /v1/auth/me`（auth.ts select 白名单）与 `GET /v1/users/:id`（followService.getUserProfile，已注销用户强制置 null）。
+- **徽标渲染**（客户端只读）：`ProfileIdentity` 新增 `badge` prop，昵称行渲染淡品牌底胶囊（内容区 `brandTint`+`brand`；封面图上 `#33FFFFFF`+`onHero`，封面下已有 `#52000000` 压暗层）。`ProfileHeader`/`Index.profileHeaderBlock`（我的页）与 `UserProfileView.profileInformation`（他人主页）已接线，空串不渲染。
+- **空态 CTA 补缺**：`PostCollectionState` 新增 `emptyActionLabel/onEmptyAction`（错误路径仍固定「重试」）；「我的」页「我发布」空态挂「去发布」→ `emitTabSwitch(2)` 切发布 Tab；搜索无结果空态挂「去首页逛逛」→ `router.back()` 回首页推荐流。
+
 ### 每日一帖
 - `HomeTab` 第三分段，`DAILY_PICK_LIMIT = 10` 一次拉齐、读完即完成态；禁用下拉刷新（与卡牌拖拽冲突）。
 - `components/DailyPostDeck.ets`：卡堆拖拽 + 逐卡曝光上报 + 完成态覆盖层。

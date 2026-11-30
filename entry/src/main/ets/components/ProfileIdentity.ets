@@ -13,6 +13,7 @@ export struct ProfileIdentity {
   @Prop bio: string = '';
   @Prop userId: number = 0;
   @Prop deleted: boolean = false;
+  @Prop badge: string = ''; // 荣誉徽标（如「创始成员」）；空串不渲染
   @Prop onBackground: boolean = false;
 
   private genderLabel(): string {
@@ -76,6 +77,18 @@ export struct ProfileIdentity {
             .fontColor(this.onBackground ? ColorTokens.onHero : ColorTokens.primary)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (!this.deleted && this.badge.length > 0) {
+            // 荣誉徽标：淡品牌底 + 品牌字（与性别胶囊同款「淡底 + 同色相深字」关系）
+            Text(this.badge)
+              .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
+              .fontWeight(TypeTokens.overline.weight)
+              .lineHeight(TypeTokens.overline.lineHeight)
+              .letterSpacing(TypeTokens.overline.tracking)
+              .fontColor(this.onBackground ? ColorTokens.onHero : ColorTokens.brand)
+              .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, top: SpaceTokens.inlineTight, bottom: SpaceTokens.inlineTight })
+              .backgroundColor(this.onBackground ? '#33FFFFFF' : ColorTokens.brandTint)
+              .borderRadius(RadiusTokens.pill)
+          }
           if (!this.deleted) {
             Text(this.genderLabel())
               .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
