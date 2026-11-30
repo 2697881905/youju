@@ -13,7 +13,7 @@ export struct ProfileIdentity {
   @Prop bio: string = '';
   @Prop userId: number = 0;
   @Prop deleted: boolean = false;
-  @Prop badge: string = ''; // 荣誉徽标（如「创始成员」）；空串不渲染
+  @Prop badge: string = ''; // 荣誉标识（如「创始成员」）：非空时渲染金色头像框，字符串本身不展示
   @Prop onBackground: boolean = false;
 
   private genderLabel(): string {
@@ -60,6 +60,22 @@ export struct ProfileIdentity {
             .borderRadius(RadiusTokens.pill)
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
+          if (this.badge.length > 0) {
+            // 创始成员头像框（2026-11-30 创始人定稿：头像框而不是文字标）：金色 sweep 渐变圆环
+            // 垫在头像下层，头像盖住环心只露 3vp 边缘，浅色卡面/封面照片上都可读，无文字对比度问题
+            Column()
+              .width(this.onBackground ? 100 : 120)
+              .height(this.onBackground ? 100 : 120)
+              .borderRadius(RadiusTokens.pill)
+              .sweepGradient({
+                center: [this.onBackground ? 50 : 60, this.onBackground ? 50 : 60],
+                start: 0,
+                end: 360,
+                colors: [['#F6D77E', 0.0], ['#DFA23C', 0.35], ['#B87718', 0.7], ['#F6D77E', 1.0]],
+              })
+              .position({ x: this.onBackground ? 7 : 9, y: this.onBackground ? 9 : 13 })
+              .hitTestBehavior(HitTestMode.None)
+          }
           Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
             .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
         }
@@ -77,18 +93,6 @@ export struct ProfileIdentity {
             .fontColor(this.onBackground ? ColorTokens.onHero : ColorTokens.primary)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (!this.deleted && this.badge.length > 0) {
-            // 荣誉徽标：淡品牌底 + 品牌字（与性别胶囊同款「淡底 + 同色相深字」关系）
-            Text(this.badge)
-              .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
-              .fontWeight(TypeTokens.overline.weight)
-              .lineHeight(TypeTokens.overline.lineHeight)
-              .letterSpacing(TypeTokens.overline.tracking)
-              .fontColor(this.onBackground ? ColorTokens.onHero : ColorTokens.brand)
-              .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, top: SpaceTokens.inlineTight, bottom: SpaceTokens.inlineTight })
-              .backgroundColor(this.onBackground ? '#33FFFFFF' : ColorTokens.brandTint)
-              .borderRadius(RadiusTokens.pill)
-          }
           if (!this.deleted) {
             Text(this.genderLabel())
               .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
