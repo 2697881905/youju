@@ -107,3 +107,4 @@ scripts/_sync_scan_*.py
 
 # 调试快照目录（截图 + dumpLayout，不入库）
 .tmp/
+design/avatar-frame/arkts-svg/
