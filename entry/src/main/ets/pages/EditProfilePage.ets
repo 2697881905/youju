@@ -33,7 +33,7 @@ function renderFrameSheetWrapper($$: FrameSheetParams): void {
     badge: $$.badge,
     avatarFrame: $$.avatarFrame,
     onClose: $$.onClose,
-    onSaved: $$.onSaved,
+    onSelect: $$.onSelect,
   })
 }
 
@@ -70,7 +70,9 @@ export struct EditProfilePage {
   @State followerCount: number = 0;
   @State totalLikes: number = 0;
   @State badge: string = ''; // 头像框资格凭据（syncFromServer 拉取）
-  @State avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框；''=无框）
+  @State avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框；''=无框；半页面选择为暂存，随右上角保存统一提交）
+  @State framePending: boolean = false; // 框佩戴有未保存的选择
+  private originalAvatarFrame: string = '';
   private frameSheetContent: ComponentContent<FrameSheetParams> | null = null; // 命令式半页面（声明式 bindSheet 在本页实测不弹）
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   private entranceTimer: number = 0;
@@ -143,11 +145,13 @@ export struct EditProfilePage {
     this.originalNickname = this.nickname;
     this.originalBio = this.bio;
     this.originalGender = this.selectedGender;
+    this.originalAvatarFrame = this.avatarFrame;
   }
 
   private hasUnsavedChanges(): boolean {
     return this.nickname !== this.originalNickname || this.bio !== this.originalBio || this.selectedGender !== this.originalGender ||
-      this.avatarPending || this.profileBackgroundPending;
+      this.avatarPending || this.profileBackgroundPending || this.framePending ||
+      this.avatarFrame !== this.originalAvatarFrame;
   }
 
   private onBack(): void {
@@ -335,6 +339,8 @@ export struct EditProfilePage {
         gender: this.selectedGender === '0' ? null : parseInt(this.selectedGender),
         avatar: this.avatarPending ? nextAvatar : undefined,
         profileBackground: this.profileBackgroundPending ? nextProfileBackground : undefined,
+        // 头像框佩戴：半页面选择后随保存统一提交；null=摘框
+        avatarFrame: this.framePending ? (this.avatarFrame === '' ? null : this.avatarFrame) : undefined,
       });
       // 合并回写本地（token 不变，仅刷新昵称/简介等字段）
       const cur: User | null = getCurrentUser();
@@ -347,7 +353,7 @@ export struct EditProfilePage {
         bio: updated.bio ?? this.bio,
         isAdmin: updated.isAdmin ?? cur?.isAdmin,
         badge: updated.badge ?? cur?.badge,
-        avatarFrame: updated.avatarFrame ?? cur?.avatarFrame,
+        avatarFrame: this.framePending ? (this.avatarFrame === '' ? undefined : this.avatarFrame) : (updated.avatarFrame ?? cur?.avatarFrame),
       };
       const token: string = (AppStorage.get<string>('authToken') ?? '') as string;
       setSession(token, merged);
@@ -361,6 +367,7 @@ export struct EditProfilePage {
       this.pendingProfileBackgroundImage = null;
       this.avatarPending = false;
       this.profileBackgroundPending = false;
+      this.framePending = false;
       this.backgroundStatus = '';
       this.captureTextBaseline();
       this.saveSucceeded = true;
@@ -418,6 +425,12 @@ export struct EditProfilePage {
   // 声明式 bindSheet 挂本页（@Entry + HdsNavigation 场景）实测不弹（onAppear 不触发，
   // 换挂内层 Column / HdsNavigation 根 / 内置 Stack 根均无效），故走 ComponentContent 命令式。
 
+  // 半页面选款：仅暂存到本地态（资料卡即时试戴），随右上角「保存」统一提交
+  private selectFrame(kind: string | null): void {
+    this.avatarFrame = kind ?? '';
+    this.framePending = true; // 按钮转亮，随右上角「保存」统一提交
+  }
+
   private openFrameSheet(): void {
     const params = new FrameSheetParams();
     params.avatar = this.avatar;
@@ -425,25 +438,7 @@ export struct EditProfilePage {
     params.badge = this.badge;
     params.avatarFrame = this.avatarFrame;
     params.onClose = (): void => { this.closeFrameSheet(); };
-    params.onSaved = (frame: string): void => {
-      this.avatarFrame = frame;
-      const cur: User | null = getCurrentUser();
-      if (cur) {
-        const next: User = {
-          id: cur.id,
-          nickname: cur.nickname,
-          avatar: cur.avatar,
-          profileBackground: cur.profileBackground,
-          gender: cur.gender,
-          bio: cur.bio,
-          badge: cur.badge,
-          avatarFrame: frame === '' ? undefined : frame,
-          followTags: cur.followTags,
-          isAdmin: cur.isAdmin,
-        };
-        setSession(getToken(), next);
-      }
-    };
+    params.onSelect = (frame: string): void => { this.selectFrame(frame === '' ? null : frame); };
     this.frameSheetContent = new ComponentContent(this.getUIContext(), wrapBuilder(renderFrameSheetWrapper), params);
     this.getUIContext().openBindSheet(this.frameSheetContent, {
       height: 430,

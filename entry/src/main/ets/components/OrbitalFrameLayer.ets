@@ -1,0 +1,171 @@
+import animator, { AnimatorOptions, AnimatorResult } from '@ohos.animator';
+
+// 创始成员动效头像框图层（A 轨道卫星环·生命档，2026-11-30 创始人定稿）。
+// ⚠️ 架构（H7 真机实证）：头像一个组件是布局歧义源头——本组件只渲染框层，
+// 按 part 拆两份实例夹住头像（三明治遮挡）：
+//   Stack { OrbitalFrameLayer(part='back')  ← 背轨+背景卫星（垫头像下）
+//           Avatar(原路径显式 position)      ← 遮挡分界
+//           OrbitalFrameLayer(part='front') ← 主环+前轨+辉光+前景卫星（盖头像上） }
+// 卫星沿倾斜椭圆星轨（rx80 ry30 -24°）公转，前半程压头像、后半程被头像挡住，
+// 按 sinθ 交叉淡入淡出（过零点在轨道最宽处）。两个实例同参数 animator 同帧
+// 创建 → 永远同相位；页面不可见时系统自动停帧。
+// ⚠️ root Stack 尺寸 = avatarSize（与 Avatar 同值），框层 Image(boxSize) 靠
+// Stack Center 对齐溢出居中——与 Avatar 完全同 position 值即必然同心
+// （金环版同款定位方式，真机验证可靠）。boxSize = 220 设计单位（中心对称，
+// 含辉光溢出边距），asset 由 design/avatar-frame/generate_arkts_assets.mjs 生成。
+@Component
+export struct OrbitalFrameLayer {
+  @Prop avatarSize: number = 114;
+  @Prop part: string = 'front'; // 'back'=头像下层（背轨+背星）；'front'=头像上层（主环+前轨+辉光+前星）
+  @State thetaBlue: number = 0;
+  @State frontBlue: number = 1;
+  @State thetaGold: number = 180;
+  @State frontGold: number = 0;
+  @State haloOpacity: number = 1;
+  @State wobbleAngle: number = 0;
+  private animBlue: AnimatorResult | undefined = undefined;
+  private animGold: AnimatorResult | undefined = undefined;
+  private animHalo: AnimatorResult | undefined = undefined;
+  private animWobble: AnimatorResult | undefined = undefined;
+
+  private unitScale(): number {
+    return this.avatarSize / 104; // 设计稿头像直径 104 单位
+  }
+
+  private boxSize(): number {
+    return 220 * this.unitScale(); // 设计盒（含辉光溢出边距），Center 对齐溢出 root
+  }
+
+  private satSize(): number {
+    return 44 * this.unitScale();
+  }
+
+  // 倾斜星轨上的位置，vp 偏移（相对层中心）
+  private trackX(thetaDeg: number): number {
+    const rad = thetaDeg * Math.PI / 180;
+    return (73.08 * Math.cos(rad) + 12.2 * Math.sin(rad)) * this.unitScale();
+  }
+
+  private trackY(thetaDeg: number): number {
+    const rad = thetaDeg * Math.PI / 180;
+    return (-32.54 * Math.cos(rad) + 27.4 * Math.sin(rad)) * this.unitScale();
+  }
+
+  // 前/后遮罩系数：sinθ>0 为前半程；过零点在轨道最宽处（远离头像），±8° 内线性淡变
+  private frontFactor(thetaDeg: number): number {
+    const s = Math.sin(thetaDeg * Math.PI / 180) / 0.14;
+    return Math.max(0, Math.min(1, s));
+  }
+
+  private createAnim(duration: number, easing: string, alternate: boolean, begin: number,
+    end: number, onTick: (v: number) => void): AnimatorResult {
+    const anim: AnimatorResult = animator.create({
+      duration: duration,
+      easing: easing,
+      iterations: -1,
+      direction: alternate ? 'alternate' : 'normal',
+      delay: 0,
+      fill: 'none',
+      begin: begin,
+      end: end
+    } as AnimatorOptions);
+    anim.onframe = (value: number): void => {
+      onTick(value);
+    };
+    anim.play();
+    return anim;
+  }
+
+  aboutToAppear(): void {
+    this.animBlue = this.createAnim(8750, 'linear', false, 0, 360, (v: number) => {
+      this.thetaBlue = v;
+      this.frontBlue = this.frontFactor(v);
+    });
+    this.animGold = this.createAnim(16250, 'linear', false, 180, 540, (v: number) => {
+      this.thetaGold = v;
+      this.frontGold = this.frontFactor(v);
+    });
+    this.animHalo = this.createAnim(1440, 'ease-in-out', true, 0.4, 1, (v: number) => {
+      this.haloOpacity = v;
+    });
+    this.animWobble = this.createAnim(1600, 'ease-in-out', true, -3, 3, (v: number) => {
+      this.wobbleAngle = v;
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.animBlue !== undefined) {
+      this.animBlue.cancel();
+      this.animBlue = undefined;
+    }
+    if (this.animGold !== undefined) {
+      this.animGold.cancel();
+      this.animGold = undefined;
+    }
+    if (this.animHalo !== undefined) {
+      this.animHalo.cancel();
+      this.animHalo = undefined;
+    }
+    if (this.animWobble !== undefined) {
+      this.animWobble.cancel();
+      this.animWobble = undefined;
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.part === 'back') {
+        Image($r('app.media.frame_orbital_trackback'))
+          .width(this.boxSize())
+          .height(this.boxSize())
+          .interpolation(ImageInterpolation.High)
+          .hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.frame_orbital_sat_blue'))
+          .width(this.satSize())
+          .height(this.satSize())
+          .translate({ x: this.trackX(this.thetaBlue), y: this.trackY(this.thetaBlue) })
+          .opacity(1 - this.frontBlue)
+          .hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.frame_orbital_sat_gold'))
+          .width(this.satSize())
+          .height(this.satSize())
+          .translate({ x: this.trackX(this.thetaGold), y: this.trackY(this.thetaGold) })
+          .opacity(1 - this.frontGold)
+          .hitTestBehavior(HitTestMode.None)
+      } else {
+        Image($r('app.media.frame_orbital_ring'))
+          .width(this.boxSize())
+          .height(this.boxSize())
+          .interpolation(ImageInterpolation.High)
+          .hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.frame_orbital_trackfront'))
+          .width(this.boxSize())
+          .height(this.boxSize())
+          .interpolation(ImageInterpolation.High)
+          .hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.frame_orbital_halo'))
+          .width(this.boxSize())
+          .height(this.boxSize())
+          .interpolation(ImageInterpolation.High)
+          .opacity(this.haloOpacity)
+          .hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.frame_orbital_sat_blue'))
+          .width(this.satSize())
+          .height(this.satSize())
+          .translate({ x: this.trackX(this.thetaBlue), y: this.trackY(this.thetaBlue) })
+          .opacity(this.frontBlue)
+          .hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.frame_orbital_sat_gold'))
+          .width(this.satSize())
+          .height(this.satSize())
+          .translate({ x: this.trackX(this.thetaGold), y: this.trackY(this.thetaGold) })
+          .opacity(this.frontGold)
+          .hitTestBehavior(HitTestMode.None)
+      }
+    }
+    .width(this.avatarSize)
+    .height(this.avatarSize)
+    .rotate({ z: 1, angle: this.wobbleAngle })
+    .hitTestBehavior(HitTestMode.None)
+  }
+}

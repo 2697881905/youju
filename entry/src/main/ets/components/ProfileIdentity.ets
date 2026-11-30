@@ -1,5 +1,5 @@
 import { Avatar } from '../design/components/Avatar';
-import { OrbitalBadge } from './OrbitalBadge';
+import { OrbitalFrameLayer } from './OrbitalFrameLayer';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
@@ -63,16 +63,15 @@ export struct ProfileIdentity {
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
           if (this.avatarFrame === 'orbital' && this.badge.length > 0) {
-            // 创始成员动效头像框（佩戴态 avatarFrame='orbital'，badge 仅作资格凭据）：卫星沿斜轨公转
-            // + 前后遮挡 + 辉光呼吸 + 整体摆动。头像经尾随闭包传入（背层卫星画在头像下、前层画在头像上
-            // 才能形成真实遮挡）。定位对齐原 Avatar 中心：regular (69,73) / onBackground (57,59)，盒 220 设计单位。
-            // ⚠️ 尾随闭包组件后不能直接链式 .position（编译器解析断裂），包一层 Stack 承载定位。
-            Stack() {
-              OrbitalBadge({ avatarSize: this.onBackground ? 94 : 114 }) {
-                Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
-              }
-            }
-            .position({ x: this.onBackground ? -42.4 : -51.6, y: this.onBackground ? -40.4 : -47.6 })
+            // 创始成员动效头像框（佩戴态 avatarFrame='orbital'，badge 仅作资格凭据）：卫星沿斜轨公转，
+            // 背层垫头像下、前层盖头像上形成真实遮挡。框层 root 尺寸=Avatar 尺寸、与 Avatar 完全
+            // 同 position 值 → 必然同心（金环版同款定位方式，真机可靠）。
+            OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'back' })
+              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
+            Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
+              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
+            OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'front' })
+              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
           } else {
             Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
               .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })

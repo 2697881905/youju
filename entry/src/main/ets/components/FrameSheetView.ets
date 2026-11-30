@@ -1,6 +1,5 @@
-import { updateMe } from '../services/api';
 import { safeShowToast } from '../utils/toast';
-import { OrbitalBadge } from './OrbitalBadge';
+import { OrbitalFrameLayer } from './OrbitalFrameLayer';
 import { Avatar } from '../design/components/Avatar';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
@@ -12,14 +11,14 @@ import { TypeTokens } from '../design/tokens/type';
 // 改走 UIContext.openBindSheet + ComponentContent，见 EditProfilePage.openFrameSheet。
 // ⚠️ @ObjectLink 在 ComponentContent 渲染树（无标准父组件链）里注入失败（实测崩溃
 // "avatarFrame of undefined"），故用 @Prop 快照传值——半页面打开期间数据不变，无响应式需求。
-// 交互自含：选中即 updateMe 保存，成功后经 onSaved 通知页面回写状态、onClose 关闭半页面。
+// 交互自含：选款经 onSelect 通知页面暂存（随页面右上角保存统一提交）。
 export class FrameSheetParams {
   avatar: string = '';
   nickname: string = '';
   badge: string = ''; // 头像框资格凭据
-  avatarFrame: string = ''; // 当前佩戴
+  avatarFrame: string = ''; // 当前已保存佩戴
   onClose: () => void = (): void => {};
-  onSaved: (frame: string) => void = (): void => {};
+  onSelect: (frame: string) => void = (): void => {}; // 选款回调：页面暂存，随页面保存统一提交
 }
 
 @Component
@@ -27,46 +26,34 @@ export struct FrameSheetView {
   @Prop avatar: string = '';
   @Prop nickname: string = '';
   @Prop badge: string = '';
-  @Prop avatarFrame: string = '';
+  @Prop avatarFrame: string = ''; // 已保存佩戴（进入半页面时的快照）
   onClose: () => void = (): void => {};
-  onSaved: (frame: string) => void = (): void => {};
-  @State selected: string = ''; // 本次打开期间的选中款（即改即存即关）
-  @State saving: boolean = false;
+  onSelect: (frame: string) => void = (): void => {};
+  @State selected: string = ''; // 本次打开期间的选中款（暂存，试戴预览即时变）
 
   aboutToAppear(): void {
     this.selected = this.avatarFrame;
   }
 
-  private async saveFrame(kind: string | null): Promise<void> {
-    if (this.saving) return;
-    this.saving = true;
-    try {
-      await updateMe({ avatarFrame: kind });
-      this.selected = kind ?? '';
-      this.onSaved(kind ?? '');
-      safeShowToast(this.getUIContext(), { message: kind ? '头像框已更新' : '已摘下头像框' });
-      this.onClose();
-    } catch (e) {
-      // 失败保持半页面打开，用户可重试或下拉关闭
-      safeShowToast(this.getUIContext(), { message: '更新失败，请重试' });
-    } finally {
-      this.saving = false;
-    }
+  private pickFrame(kind: string | null): void {
+    this.selected = kind ?? '';
+    this.onSelect(kind ?? '');
   }
 
   @Builder
   private framePreview(): void {
     Stack() {
       if (this.selected === 'orbital' && this.badge !== '') {
-        // ⚠️ 尾随闭包组件后不能直接链式 .position（编译器解析断裂），包一层 Stack 承载定位
-        Stack() {
-          OrbitalBadge({ avatarSize: 96 }) {
-            Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 96 })
-          }
-        }
-        .position({ x: -21.5, y: -21.5 })
+        // 背/前层夹住头像（预览与正式页遮挡一致）；Avatar 显式 position 与框层同公式 → 必然同心
+        OrbitalFrameLayer({ avatarSize: 96, part: 'back' })
+          .position({ x: 32, y: 32 })
+        Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 96 })
+          .position({ x: 32, y: 32 })
+        OrbitalFrameLayer({ avatarSize: 96, part: 'front' })
+          .position({ x: 32, y: 32 })
       } else {
         Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 96 })
+          .position({ x: 32, y: 32 })
       }
     }
     .width(160)
@@ -116,16 +103,11 @@ export struct FrameSheetView {
       style: BorderStyle.Solid,
     })
     .onClick((): void => {
-      if (this.saving) return;
       if (locked) {
         safeShowToast(this.getUIContext(), { message: lockTip });
         return;
       }
-      if (value === this.selected) {
-        this.onClose();
-        return;
-      }
-      this.saveFrame(value === '' ? null : value);
+      this.pickFrame(value === '' ? null : value);
     })
   }
 
@@ -135,16 +117,16 @@ export struct FrameSheetView {
         .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
         .fontWeight(TypeTokens.headline.weight).fontColor(ColorTokens.primary)
       this.framePreview()
-      // 款式四卡：无框 / 创始动效框（badge 资格）/ 三环足迹（锁）/ 粒子星尘（锁）
+      // 款式四卡：无框 / 轨道卫星（badge 资格）/ 三环足迹（锁）/ 粒子星尘（锁）
       Row({ space: SpaceTokens.xs }) {
         this.frameCard(null, '无框', '', false, '')
-        this.frameCard($r('app.media.frame_thumb_orbital'), '创始成员', 'orbital', this.badge === '', '该框为前 1000 名用户专属')
+        this.frameCard($r('app.media.frame_thumb_orbital'), '轨道卫星', 'orbital', this.badge === '', '该框为前 1000 名用户专属')
         this.frameCard($r('app.media.frame_thumb_traces'), '三环足迹', 'traces', true, '敬请期待，后续版本开放')
         this.frameCard($r('app.media.frame_thumb_stardust'), '粒子星尘', 'stardust', true, '敬请期待，后续版本开放')
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
-      Text('头像框跟随荣誉发放 · 创始成员框为前 1000 名用户专属')
+      Text('头像框跟随荣誉发放 · 轨道卫星框为前 1000 名用户专属')
         .fontSize(10).fontFamily(TypeTokens.fontFamily)
         .fontColor(ColorTokens.tertiary)
     }
@@ -163,6 +145,6 @@ function renderFrameSheet($$: FrameSheetParams): void {
     badge: $$.badge,
     avatarFrame: $$.avatarFrame,
     onClose: $$.onClose,
-    onSaved: $$.onSaved,
+    onSelect: $$.onSelect,
   })
 }
