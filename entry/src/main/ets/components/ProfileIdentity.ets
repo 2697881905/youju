@@ -1,4 +1,5 @@
 import { Avatar } from '../design/components/Avatar';
+import { OrbitalBadge } from './OrbitalBadge';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
@@ -13,7 +14,7 @@ export struct ProfileIdentity {
   @Prop bio: string = '';
   @Prop userId: number = 0;
   @Prop deleted: boolean = false;
-  @Prop badge: string = ''; // 荣誉标识（如「创始成员」）：非空时渲染金色头像框，字符串本身不展示
+  @Prop badge: string = ''; // 荣誉标识（如「创始成员」）：非空时渲染动效头像框（斜轨双卫星），字符串本身不展示
   @Prop onBackground: boolean = false;
 
   private genderLabel(): string {
@@ -60,27 +61,19 @@ export struct ProfileIdentity {
             .borderRadius(RadiusTokens.pill)
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
-          Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
-            .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
           if (this.badge.length > 0) {
-            // 创始成员勋章挂件框（2026-11-30 候选方案，未经创始人确认不得视为定稿）：SVG 矢量资产叠加在头像上层——放射刻纹外圈
-            // + 金属渐变主环 + 三枚切面宝石 + 底部绶带；头像从镂空中心透出。绶带文字用原生 Text
-            // 渲染保证清晰度。资产以头像半径 57 为基准（regular 一比一，onBackground 缩放 0.825）。
-            Image($r('app.media.avatar_frame_founder'))
-              .width(this.onBackground ? 132 : 160)
-              .height(this.onBackground ? 132 : 160)
-              .position({ x: this.onBackground ? -9 : -11, y: this.onBackground ? -7 : -7 })
-              .hitTestBehavior(HitTestMode.None)
-            Text('创始成员')
-              .fontSize(TypeTokens.overline.size)
-              .fontFamily(TypeTokens.fontFamilySerif)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#5C3A08')
-              .letterSpacing(1.5)
-              .width(this.onBackground ? 62 : 76)
-              .textAlign(TextAlign.Center)
-              .position({ x: this.onBackground ? 26 : 31, y: this.onBackground ? 81 : 100 })
-              .hitTestBehavior(HitTestMode.None)
+            // 创始成员动效头像框（A 轨道卫星环·生命档）：卫星沿斜轨公转 + 前后遮挡 + 辉光呼吸 + 整体摆动。
+            // 头像由 OrbitalBadge 内部渲染（背层卫星画在头像下、前层画在头像上才能形成真实遮挡）。
+            // 定位对齐原 Avatar 中心：regular (69,73) / onBackground (57,59)，盒 220 设计单位。
+            OrbitalBadge({
+              avatar: this.avatar,
+              name: this.name,
+              avatarSize: this.onBackground ? 94 : 114
+            })
+              .position({ x: this.onBackground ? -42.4 : -51.6, y: this.onBackground ? -40.4 : -47.6 })
+          } else {
+            Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
+              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
           }
         }
       }

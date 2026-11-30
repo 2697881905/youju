@@ -1,5 +1,6 @@
-// 动效预览生成器：三款头像框（静态 vs 动效）并排 HTML
-// 动效全部用 SMIL animateTransform / CSS 动画——均为 ArkUI 原生属性动画可 1:1 复刻的子集
+// 动效预览生成器：三款头像框（静态 vs 动效）并排 HTML · 生命档（速度 ×1.6）
+// 动效全部用 SMIL animateMotion / animateTransform / CSS——均为 ArkUI 原生属性动画可 1:1 复刻的子集
+// A 款：卫星沿倾斜星轨公转，前后遮挡用「双拷贝 + z 序 + 相位交叉淡入淡出」
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,26 +31,47 @@ const tag = (n, a = {}, ch) => {
 const FILTERS = p => `<filter id="${p}b5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>`
   + `<filter id="${p}b9" x="-90%" y="-90%" width="280%" height="280%"><feGaussianBlur stdDeviation="9"/></filter>`;
 const AV = p => `<radialGradient id="${p}av" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFD9E0"/><stop offset="1" stop-color="#F8899F"/></radialGradient>`;
+const GA = p => `<linearGradient id="${p}gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9BFF"/><stop offset="0.4" stop-color="#00C6FB"/><stop offset="0.75" stop-color="#2EE6D6"/><stop offset="1" stop-color="#8A7BFF"/></linearGradient>`;
+const FRONT_D = 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53';
+const BACK_D = 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53';
+
+// 倾斜星轨全路径（θ 从 0 增到 360，起点 = 轨道最右点，前半程在前、后半程在后）
+function trackPathD() {
+  const pts = [];
+  for (let i = 0; i <= 72; i++) {
+    const th = i * 5 * Math.PI / 180;
+    const lx = 80 * Math.cos(th), ly = 30 * Math.sin(th);
+    const x = lx * 0.9135 - ly * (-0.4067);
+    const y = lx * (-0.4067) + ly * 0.9135;
+    pts.push(`${x.toFixed(2)} ${y.toFixed(2)}`);
+  }
+  return 'M ' + pts.join(' L ') + ' Z';
+}
+const TRACK_D = trackPathD();
+
+// 卫星拷贝：front=true 画在头像上层（前半程可见），false 画在下层（后半程可见）
+function satCopy(p, animated, gid, glowC, r, dur, begin, front, sx, sy) {
+  const ch = tag('circle', { r: (r * 2.7).toFixed(1), fill: glowC, opacity: 0.32, filter: `url(#${p}b9)` })
+    + tag('circle', { r, fill: `url(#${p}${gid})` })
+    + tag('circle', { cx: (-r * 0.3).toFixed(2), cy: (-r * 0.3).toFixed(2), r: (r * 0.3).toFixed(2), fill: '#FFFFFF', opacity: 0.9 });
+  if (!animated) {
+    return tag('g', { transform: `translate(${sx.toFixed(2)} ${sy.toFixed(2)})`, opacity: front ? 1 : 0 }, ch);
+  }
+  const opVals = front ? '1;1;0;0;1' : '0;0;1;1;0';
+  return tag('g', {}, ch
+    + `<animateMotion dur="${dur}s" repeatCount="indefinite" begin="${begin}s" path="${TRACK_D}"/>`
+    + `<animate attributeName="opacity" values="${opVals}" keyTimes="0;0.47;0.53;0.97;1" dur="${dur}s" begin="${begin}s" repeatCount="indefinite"/>`);
+}
 
 // ---------- A 轨道卫星环 ----------
 function frameA(p, animated) {
   const defs = [AV(p), FILTERS(p),
     `<radialGradient id="${p}s1" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#7FB5F5"/><stop offset="1" stop-color="#2E62D8"/></radialGradient>`,
     `<radialGradient id="${p}s2" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#F2CE72"/><stop offset="1" stop-color="#D9A93C"/></radialGradient>`,
-    `<linearGradient id="${p}gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9BFF"/><stop offset="0.4" stop-color="#00C6FB"/><stop offset="0.75" stop-color="#2EE6D6"/><stop offset="1" stop-color="#8A7BFF"/></linearGradient>`];
-  const FRONT = 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53';
-  const BACK = 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53';
+    GA(p)];
   const el = [];
-  el.push(tag('g', { filter: `url(#${p}b5)`, opacity: 0.16 }, tag('path', { d: BACK, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 5 })));
-  el.push(tag('path', { d: BACK, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.6, opacity: 0.55 }));
-  el.push(tag('path', { d: BACK, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: 0.32, 'stroke-dasharray': '1.5 9' }));
-  el.push(tag('circle', { r: 52, fill: `url(#${p}av)` }));
-  el.push(tag('g', { filter: `url(#${p}b5)`, opacity: 0.2 }, tag('path', { d: FRONT, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 5 })));
-  el.push(tag('path', { d: FRONT, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.8, opacity: 0.85 }));
-  el.push(tag('path', { d: FRONT, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: 0.5, 'stroke-dasharray': '1.5 9' }));
-  const glow = tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 15, filter: `url(#${p}b9)`, opacity: 0.42 })
-    + tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 9, filter: `url(#${p}b5)`, opacity: 0.5 });
-  el.push(animated ? tag('g', { class: 'breathe' }, glow) : glow);
+  // 主环层（最底：核 + 镶边 + 高光 + 基线微光）
+  el.push(tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 12, filter: `url(#${p}b5)`, opacity: 0.28 }));
   let core = '';
   for (let i = 0; i < 110; i++) {
     const a0 = i / 110 * 360, a1 = (i + 1) / 110 * 360;
@@ -62,16 +84,26 @@ function frameA(p, animated) {
   const h0 = polar(64, -12), h1 = polar(64, -96), h2 = polar(64, 28), h3 = polar(64, 118);
   el.push(tag('path', { d: `M ${h0[0].toFixed(1)} ${h0[1].toFixed(1)} A 64 64 0 0 0 ${h1[0].toFixed(1)} ${h1[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.6, opacity: 0.5, 'stroke-linecap': 'round' }));
   el.push(tag('path', { d: `M ${h2[0].toFixed(1)} ${h2[1].toFixed(1)} A 64 64 0 0 1 ${h3[0].toFixed(1)} ${h3[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.6, opacity: 0.16, 'stroke-linecap': 'round' }));
-  const sat = (gid, glowC, r, angle, dur, rev) => {
-    const pos = polar(64, angle);
-    const ch = tag('circle', { cx: pos[0].toFixed(1), cy: pos[1].toFixed(1), r: (r * 2.7).toFixed(1), fill: glowC, opacity: 0.32, filter: `url(#${p}b9)` })
-      + tag('circle', { cx: pos[0].toFixed(1), cy: pos[1].toFixed(1), r, fill: `url(#${p}${gid})` })
-      + tag('circle', { cx: (pos[0] - r * 0.3).toFixed(1), cy: (pos[1] - r * 0.3).toFixed(1), r: (r * 0.3).toFixed(2), fill: '#FFFFFF', opacity: 0.9 });
-    const anim = animated ? `<animateTransform attributeName="transform" type="rotate" from="${rev ? 360 : 0} 0 0" to="${rev ? 0 : 360} 0 0" dur="${dur}s" repeatCount="indefinite"/>` : '';
-    return tag('g', {}, ch + anim);
-  };
-  el.push(sat('s1', '#7FB5F5', 7.5, -90, 14, false));
-  el.push(sat('s2', '#F2CE72', 5.5, 150, 26, true));
+  // 背段轨道（远侧）
+  el.push(tag('g', { filter: `url(#${p}b5)`, opacity: 0.16 }, tag('path', { d: BACK_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 5 })));
+  el.push(tag('path', { d: BACK_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.6, opacity: 0.55 }));
+  el.push(tag('path', { d: BACK_D, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: 0.32, 'stroke-dasharray': '1.5 9' }));
+  // 背景卫星（后半程可见；静态稿摆在轨道外侧可见点）
+  el.push(satCopy(p, animated, 's1', '#7FB5F5', 7.5, 8.75, '0s', false, 47.08, 7.42));
+  el.push(satCopy(p, animated, 's2', '#F2CE72', 5.5, 16.25, '-8.125s', false, -71.38, 17.86));
+  // 头像（遮挡分界）
+  el.push(tag('circle', { r: 52, fill: `url(#${p}av)` }));
+  // 前段轨道（近侧）
+  el.push(tag('g', { filter: `url(#${p}b5)`, opacity: 0.2 }, tag('path', { d: FRONT_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 5 })));
+  el.push(tag('path', { d: FRONT_D, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.8, opacity: 0.85 }));
+  el.push(tag('path', { d: FRONT_D, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: 0.5, 'stroke-dasharray': '1.5 9' }));
+  // 呼吸辉光
+  const halo = tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 15, filter: `url(#${p}b9)`, opacity: 0.42 })
+    + tag('circle', { r: 64, fill: 'none', stroke: `url(#${p}gA)`, 'stroke-width': 9, filter: `url(#${p}b5)`, opacity: 0.5 });
+  el.push(animated ? tag('g', { class: 'breathe' }, halo) : halo);
+  // 前景卫星（前半程可见）
+  el.push(satCopy(p, animated, 's1', '#7FB5F5', 7.5, 8.75, '0s', true, 47.08, 7.42));
+  el.push(satCopy(p, animated, 's2', '#F2CE72', 5.5, 16.25, '-8.125s', true, -71.38, 17.86));
   return `<svg class="frame${animated ? ' gyro' : ''}" viewBox="-110 -110 220 220"><defs>${defs.join('')}</defs>${el.join('')}</svg>`;
 }
 
@@ -88,7 +120,7 @@ function frameB(p, animated) {
     defs.push(`<radialGradient id="${p}c${i}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="${a.cap}"/><stop offset="1" stop-color="${a.c0}"/></radialGradient>`);
   });
   const traces = ARCS.map(a => tag('circle', { r: a.r, fill: 'none', stroke: a.c0, 'stroke-width': 8, opacity: 0.1 })).join('');
-  const DUR = [36, 28, 22], DIR = [1, -1, 1];
+  const DUR = [22.5, 17.5, 13.75], DIR = [1, -1, 1];
   const arcs = ARCS.map((a, i) => {
     const start = a.start, end = start + 360 * a.len;
     const P0 = polar(a.r, start), P1 = polar(a.r, end);
@@ -161,19 +193,19 @@ function frameC(p, animated) {
     [350, 80, 262, 155, 290, 120].forEach((th, i) => {
       const r = 65 + (i % 2) * 2;
       twinkles += tag('circle', { cx: (r * Math.cos(th * Math.PI / 180)).toFixed(1), cy: (r * Math.sin(th * Math.PI / 180) * 0.97).toFixed(1), r: 1.1, fill: '#FFFFFF' },
-        `<animate attributeName="opacity" values="0;0.9;0" dur="2.6s" begin="${(i * 0.45).toFixed(2)}s" repeatCount="indefinite"/>`);
+        `<animate attributeName="opacity" values="0;0.9;0" dur="1.6s" begin="${(i * 0.28).toFixed(2)}s" repeatCount="indefinite"/>`);
     });
   }
   const BALLS = [[-90, 63, 5.5, 'b1', '#7FB5F5'], [20, 63.8, 4.8, 'b2', '#C86DD7'], [153, 65.4, 4.4, 'b3', '#F2CE72']];
   const balls = BALLS.map(([th, dist, r, gid, glowC], i) => {
     const x = dist * Math.cos(th * Math.PI / 180), y = dist * Math.sin(th * Math.PI / 180);
     const glow = tag('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: (r * 2.8).toFixed(1), fill: glowC, opacity: 0.32, filter: `url(#${p}b9)` });
-    const ballAnim = animated ? `<animate attributeName="r" values="${r};${(r * 1.14).toFixed(2)};${r}" dur="4s" begin="${(i * 1.3).toFixed(1)}s" repeatCount="indefinite"/>` : '';
+    const ballAnim = animated ? `<animate attributeName="r" values="${r};${(r * 1.22).toFixed(2)};${r}" dur="2.5s" begin="${(i * 0.8).toFixed(1)}s" repeatCount="indefinite"/>` : '';
     const ball = tag('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r, fill: `url(#${p}${gid})` }, ballAnim);
     const hi = tag('circle', { cx: (x - r * 0.3).toFixed(1), cy: (y - r * 0.3).toFixed(1), r: (r * 0.3).toFixed(2), fill: '#FFFFFF', opacity: 0.9 });
     return tag('g', {}, glow + ball + hi);
   }).join('');
-  const rotAnim = animated ? `<animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="90s" repeatCount="indefinite"/>` : '';
+  const rotAnim = animated ? `<animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="56s" repeatCount="indefinite"/>` : '';
   const dustLayer = tag('g', {}, parts.join('') + rotAnim);
   const body = (animated ? tag('g', { class: 'nebPulse' }, neb) : neb)
     + tag('circle', { r: 52, fill: `url(#${p}av)` }) + dustLayer + balls + twinkles;
@@ -181,9 +213,9 @@ function frameC(p, animated) {
 }
 
 // ---------- HTML ----------
-const listA = ['双卫星沿主环公转：蓝星 14s/圈、金星反向 26s/圈', '整框陀螺微摆 ±5°（7s 往复）', '主环辉光与彗尾呼吸（4.6s）'];
-const listB = ['三段弧差速旋转：36s / 28s / 22s（中外环反向）', '端点能量珠随弧巡游', '环组整体呼吸（4.6s）'];
-const listC = ['粒子环 90s 极慢漂移', '六粒星尘错峰闪烁（2.6s 循环）', '三颗发光珠脉动 + 星云吐纳'];
+const listA = ['双卫星沿斜轨公转：蓝星 8.75s/圈、金星 16.25s/圈同向错峰', '前后真实遮挡：前半程压头像、后半程被头像挡住（相位交叉淡入淡出）', '整框 ±3° 摆动（3.2s）+ 主环辉光呼吸（2.9s）'];
+const listB = ['三段弧差速旋转：22.5s / 17.5s / 13.75s（中外环反向）', '端点能量珠随弧巡游', '环组整体呼吸（2.9s）'];
+const listC = ['粒子环 56s 极慢漂移', '六粒星尘错峰闪烁（1.6s 循环）', '三颗发光珠脉动 + 星云吐纳'];
 const col = (name, stat, motion, list) => `
 <section class="col">
   <h2>${name}</h2>
@@ -197,7 +229,7 @@ const html = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>头像框动效方案预览</title>
+<title>头像框动效方案预览（生命档）</title>
 <style>
 body{margin:0;background:#EEF0F5;font-family:-apple-system,'PingFang SC','Helvetica Neue',sans-serif;color:#1c1e24}
 .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 48px}
@@ -211,11 +243,11 @@ h1{font-size:22px;margin:0 0 6px}
 .tag.hot{color:#3567d6;background:#e8efff}
 .persp{perspective:560px}
 svg.frame{width:100%;height:auto;display:block}
-svg.gyro{animation:gyro 7s ease-in-out infinite alternate}
-@keyframes gyro{from{transform:rotateY(-5deg)}to{transform:rotateY(5deg)}}
-.breathe{animation:breathe 4.6s ease-in-out infinite}
+svg.gyro{animation:gyro 3.2s ease-in-out infinite alternate}
+@keyframes gyro{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+.breathe{animation:breathe 2.9s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:1}50%{opacity:.88}}
-.nebPulse{animation:breathe 6s ease-in-out infinite}
+.nebPulse{animation:breathe 3.75s ease-in-out infinite}
 .motionList{font-size:12px;color:#4a4f5c;line-height:1.8;margin:2px 0 0;padding-left:18px}
 .note{margin-top:26px;background:#fff;border-radius:14px;padding:16px 18px;font-size:12.5px;color:#4a4f5c;line-height:1.9;box-shadow:0 4px 16px rgba(28,32,45,.06)}
 .note b{color:#1c1e24}
@@ -223,17 +255,17 @@ svg.gyro{animation:gyro 7s ease-in-out infinite alternate}
 </head>
 <body>
 <div class="wrap">
-<h1>头像框动效方案预览</h1>
-<p class="sub">上：静态（同构图）｜ 下：动效版。所有动效（旋转 / 透明度 / 缩放）均为 ArkUI 原生属性动画可 1:1 复刻的子集，实装不需要 Lottie 或序列帧。</p>
+<h1>头像框动效方案预览（生命档）</h1>
+<p class="sub">上：静态（同构图）｜ 下：动效版。A 款卫星沿倾斜星轨公转、穿越头像前后有真实遮挡。所有动效（旋转 / 位移 / 透明度）均为 ArkUI 原生属性动画可 1:1 复刻的子集，实装不需要 Lottie 或序列帧。</p>
 <div class="grid">
 ${col('A 轨道卫星环', frameA('a0', false), frameA('a1', true), listA)}
 ${col('B 三环足迹', frameB('b0', false), frameB('b1', true), listB)}
 ${col('C 粒子星尘', frameC('c0', false), frameC('c1', true), listC)}
 </div>
 <div class="note">
-<b>实现路线（App 端）</b>：主材质为静态资产（辉光烤在图里），动的是薄层——卫星层整体旋转、三弧层差速旋转、粒子层慢旋 + 闪烁层。旋转/透明度/缩放都是 GPU 属性动画，开销极低。<br>
-<b>性能护栏</b>：页面不可见即暂停动画（onPageShow/onPageHide + 可见性监听），回前台恢复；系统开启「减弱动态效果」时自动退化为静态。<br>
-<b>A 款动效取舍</b>：卫星从「倾斜椭圆轨道上的静态点」改为「沿主环公转的双星」——沿倾斜椭圆跑会从头像脸上穿过，观感不对；倾斜轨道保留为静态纵深装饰。
+<b>实现路线（App 端）</b>：分层 PNG 资产（主环 / 背轨 / 前轨 / 辉光 / 卫星）+ @ohos.animator 驱动轨道角与透明度；遮挡靠 z 序（背层卫星在头像下、前层卫星在头像上）+ 按 sinθ 交叉淡入淡出。<br>
+<b>性能护栏</b>：页面不可见即暂停（onVisibleAreaChange → animator.pause），回前台 resume；系统「减弱动态效果」时退化为静态。<br>
+<b>生命档</b>：整体速度 ×1.6——蓝星 8.75s/圈、金星 16.25s/圈、摆动 ±3°/3.2s、辉光呼吸 2.9s。
 </div>
 </div>
 </body>
