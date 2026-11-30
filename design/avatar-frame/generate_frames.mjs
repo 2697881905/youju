@@ -32,7 +32,7 @@ function wrap(id, inner) {
   return `<svg xmlns="${NS}" width="440" height="440" viewBox="-110 -110 220 220">\n<defs>\n<radialGradient id="av_${id}" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient>\n</defs>\n${inner}\n</svg>\n`;
 }
 function avatar(mk, r) { mk('circle', { r, fill: `url(#av)` }); }
-function segRing(mk, r, w, stops, glow) {
+function segRing(mk, r, w, stops, glow, n) {
   if (glow) {
     [[24, 0.03], [16, 0.06], [10, 0.12]].forEach(([gw, op]) => {
       const N = 60;
@@ -45,7 +45,7 @@ function segRing(mk, r, w, stops, glow) {
       }
     });
   }
-  const N = 110;
+  const N = n || 110;
   for (let i = 0; i < N; i++) {
     const a0 = i / N * 360, a1 = (i + 1) / N * 360;
     const c = sample(stops, (i + 0.5) / N);
@@ -92,7 +92,16 @@ function orbitalInner(v) {
   orb(mk, 'bal2', backSat.x, backSat.y, backSat.r, BALLS[1].c1, BALLS[1].c2, 0.22, v);
   // 主渐变环
   const STOPS = [[0, '#5B7FFF'], [0.3, '#00C6FB'], [0.6, '#2EE6D6'], [1, '#8A7BFF']];
-  segRing(mk, 64, 7, STOPS, true);
+  segRing(mk, 64, 7, STOPS, true, v >= 5 ? 140 : 110);
+  // v5 镶边：主环内缘暗线 + 外缘亮线（成品收口）+ 环外微尘
+  if (v >= 5) {
+    mk('circle', { r: 60.4, fill: 'none', stroke: '#062E6E', 'stroke-width': 0.7, opacity: 0.3 });
+    mk('circle', { r: 67.6, fill: 'none', stroke: '#8FB6F8', 'stroke-width': 0.6, opacity: 0.35 });
+    [[15, 71.5, 0.8], [75, 71, 0.7], [205, 72, 0.8], [300, 71.5, 0.7]].forEach(d => {
+      const a = d[0] * Math.PI / 180;
+      mk('circle', { cx: (d[1] * Math.cos(a)).toFixed(1), cy: (d[1] * Math.sin(a)).toFixed(1), r: d[2], fill: '#8FB6F8', opacity: 0.35 });
+    });
+  }
   // 前半轨道（近侧，压头像下沿）+ v3 前轨道刻度
   mk('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53', fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.6, opacity: 0.85 });
   if (v >= 3) mk('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53', fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.8, opacity: 0.45, 'stroke-dasharray': '1.2 7' });
@@ -116,7 +125,14 @@ function threeRingInner(v) {
     { r: 62, len: 0.46, start: -28, c0: '#F0A32F', c1: '#FF5E8A', cap: '#FFD27F' },
   ];
   ARCS.forEach(a => {
-    defs.push(`<linearGradient id="g${a.r}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a.c0}"/><stop offset="1" stop-color="${a.c1}"/></linearGradient>`);
+    // v5 渐变沿弧线流向：userSpaceOnUse + 起终点坐标（v4 及以前是斜穿的 bbox 渐变）
+    const s0 = a.start * Math.PI / 180, e0 = (a.start + 360 * a.len) * Math.PI / 180;
+    a.p0 = [a.r * Math.cos(s0), a.r * Math.sin(s0)];
+    a.p1 = [a.r * Math.cos(e0), a.r * Math.sin(e0)];
+    const gradAttrs = v >= 5
+      ? `gradientUnits="userSpaceOnUse" x1="${a.p0[0].toFixed(1)}" y1="${a.p0[1].toFixed(1)}" x2="${a.p1[0].toFixed(1)}" y2="${a.p1[1].toFixed(1)}"`
+      : `x1="0" y1="0" x2="1" y2="1"`;
+    defs.push(`<linearGradient id="g${a.r}" ${gradAttrs}><stop offset="0" stop-color="${a.c0}"/><stop offset="1" stop-color="${a.c1}"/></linearGradient>`);
     defs.push(`<radialGradient id="cap${a.r}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="${a.cap}"/><stop offset="1" stop-color="${a.c0}"/></radialGradient>`);
   });
   parts.push(`<defs>${defs.join('')}</defs>`);
@@ -153,9 +169,11 @@ function particleInner(v) {
   ];
   BALLS.forEach(b => defs.push(`<radialGradient id="${b.gid}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="${b.c1}"/><stop offset="1" stop-color="${b.c2}"/></radialGradient>`));
   if (v >= 3) defs.push('<radialGradient id="neb" cx="0.5" cy="0.5" r="0.5"><stop offset="0.8" stop-color="#4C8DF0" stop-opacity="0"/><stop offset="0.9" stop-color="#4C8DF0" stop-opacity="0.14"/><stop offset="0.97" stop-color="#4C8DF0" stop-opacity="0"/></radialGradient>');
+  if (v >= 5) defs.push('<radialGradient id="neb2" cx="0.5" cy="0.5" r="0.5"><stop offset="0.9" stop-color="#4C8DF0" stop-opacity="0"/><stop offset="0.97" stop-color="#4C8DF0" stop-opacity="0.08"/><stop offset="1" stop-color="#4C8DF0" stop-opacity="0"/></radialGradient>');
   parts.push(`<defs>${defs.join('')}</defs>`);
   avatar(mk, 52);
   if (v >= 3) mk('circle', { r: 66, fill: 'url(#neb)' });
+  if (v >= 5) mk('circle', { r: 58, fill: 'url(#neb2)' });
   const D_STOPS = [[0, '#5B7FFF'], [0.3, '#00C6FB'], [0.6, '#C86DD7'], [1, '#F0A32F']];
   // 主环粒子 84 粒（黄金角分布 + 底部聚簇），v4 更细腻
   for (let i = 0; i < 84; i++) {
@@ -205,15 +223,25 @@ function particleInner(v) {
     const a = th * Math.PI / 180;
     mk('circle', { cx: (r * Math.cos(a)).toFixed(1), cy: (r * Math.sin(a) * 0.97).toFixed(1), r: (0.35 + (i % 5) * 0.14).toFixed(2), fill: rgbStr(c), opacity: 0.4 });
   }
-  // v3 主打粒子（描边墨点）+ v4 白色小闪点更细
+  // v3 主打粒子 + v5 珠光渐变体 / 白闪点微十字
   if (v >= 3) {
-    [[38, 3.5], [205, 3.2], [318, 3.4]].forEach(hd => {
+    [[38, 3.5], [205, 3.2], [318, 3.4]].forEach((hd, hi) => {
       const a = hd[0] * Math.PI / 180;
-      mk('circle', { cx: (63 * Math.cos(a)).toFixed(1), cy: (63 * Math.sin(a) * 0.97).toFixed(1), r: hd[1], fill: rgbStr(sample(D_STOPS, hd[0] / 360)), stroke: '#062E6E', 'stroke-width': 0.6 });
+      const c = rgbStr(sample(D_STOPS, hd[0] / 360));
+      if (v >= 5) {
+        mk('defs', {}, `<radialGradient id="hj${hi}" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/><stop offset="0.55" stop-color="${c}"/><stop offset="1" stop-color="${c}"/></radialGradient>`);
+        mk('circle', { cx: (63 * Math.cos(a)).toFixed(1), cy: (63 * Math.sin(a) * 0.97).toFixed(1), r: hd[1], fill: `url(#hj${hi})`, stroke: '#062E6E', 'stroke-width': 0.6 });
+      } else {
+        mk('circle', { cx: (63 * Math.cos(a)).toFixed(1), cy: (63 * Math.sin(a) * 0.97).toFixed(1), r: hd[1], fill: c, stroke: '#062E6E', 'stroke-width': 0.6 });
+      }
     });
-    [[350, 66], [80, 65], [262, 63], [155, 66], [290, 66], [120, 64]].forEach(sp => {
+    [[350, 66], [80, 65], [262, 63], [155, 66], [290, 66], [120, 64]].forEach((sp, si) => {
       const a = sp[0] * Math.PI / 180;
-      mk('circle', { cx: (sp[1] * Math.cos(a)).toFixed(1), cy: (sp[1] * Math.sin(a) * 0.97).toFixed(1), r: 0.9, fill: '#FFFFFF', opacity: 0.7 });
+      const x = (sp[1] * Math.cos(a)).toFixed(1), y = (sp[1] * Math.sin(a) * 0.97).toFixed(1);
+      mk('circle', { cx: x, cy: y, r: 0.9, fill: '#FFFFFF', opacity: 0.7 });
+      if (v >= 5 && si % 3 === 0) {
+        mk('path', { d: `M ${x} ${(sp[1] * Math.sin(sp[0] * Math.PI / 180) * 0.97 - 3.5).toFixed(1)} L ${x} ${(sp[1] * Math.sin(sp[0] * Math.PI / 180) * 0.97 + 3.5).toFixed(1)} M ${(sp[1] * Math.cos(sp[0] * Math.PI / 180) - 3.5).toFixed(1)} ${y} L ${(sp[1] * Math.cos(sp[0] * Math.PI / 180) + 3.5).toFixed(1)} ${y}`, stroke: '#FFFFFF', 'stroke-width': 0.5, opacity: 0.45, fill: 'none' });
+      }
     });
   }
   BALLS.forEach(b => orb(mk, b.gid, b.x, b.y, b.r, b.c1, b.c2, 0.2, v));
