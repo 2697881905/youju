@@ -42,8 +42,10 @@ def need(haystack, needles, label, where):
         errors.append(f'{label} 缺 {where}：{missing}')
 
 
-# ── 1. 应用真正申请的权限，两份政策都必须列全 ──
-perms = re.findall(r'"name"\s*:\s*"ohos\.permission\.([A-Z_]+)"', read(MODULE_JSON))
+# ── 1. 应用真正申请的权限，两份政策都必须以「系统权限全名」列全 ──
+# AGC 的隐私政策权限一致性检测按 ohos.permission.XXX 全名解析；
+# 只写短名（如 READ_PASTEBOARD）会被判成「只在软件包中的权限」，故断言收紧为全名。
+perms = re.findall(r'"name"\s*:\s*"(ohos\.permission\.[A-Z_]+)"', read(MODULE_JSON))
 perms = sorted(set(perms))
 pub_priv = strip_html(read(HOSTED_PRIV))
 app_priv = read(APP_PRIV)
