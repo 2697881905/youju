@@ -309,7 +309,8 @@ export struct ProfilePage {
         gender: cached.gender,
         bio: cached.bio,
         badge: this.user.badge,
-        avatarFrame: cached.avatarFrame ?? this.user.avatarFrame,
+        // 摘框（''/null）不得回落旧佩戴值：?? 改 ?? ''，避免「摘框保存成功主页框还在」
+        avatarFrame: cached.avatarFrame ?? '',
         followTags: this.user.followTags,
       };
     }
@@ -330,7 +331,7 @@ export struct ProfilePage {
         gender: cached.gender,
         bio: cached.bio,
         badge: this.user.badge,
-        avatarFrame: cached.avatarFrame ?? this.user.avatarFrame,
+        avatarFrame: cached.avatarFrame ?? '',
         followTags: this.user.followTags,
       };
     }

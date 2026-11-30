@@ -52,15 +52,17 @@ export struct EditableProfilePreview {
     }
   }
 
-  // 头像内层：本地 PixelMap 预览优先（选图后未保存态），否则走 URL。
-  // 佩戴态由组合容器统一定位/摆动/点击，内层不再自带 position 与 onClick。
+  // 头像内层：本地 PixelMap 预览优先（选图后未保存态），否则走 URL；自带 onClick
+  // （无框态直接命中；佩戴态由顶层热区接管——H7 上框层 None 会吞下层兄弟的点击）
   @Builder
   private avatarInner(): void {
     if (this.avatarPreview) {
       Image(this.avatarPreview)
         .width(94).height(94).borderRadius(RadiusTokens.pill).objectFit(ImageFit.Cover).clip(true)
+        .onClick((): void => { this.onAvatarTap(); })
     } else {
       Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 94 })
+        .onClick((): void => { this.onAvatarTap(); })
     }
   }
 

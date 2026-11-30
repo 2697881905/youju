@@ -353,7 +353,9 @@ export struct EditProfilePage {
         bio: updated.bio ?? this.bio,
         isAdmin: updated.isAdmin ?? cur?.isAdmin,
         badge: updated.badge ?? cur?.badge,
-        avatarFrame: this.framePending ? (this.avatarFrame === '' ? undefined : this.avatarFrame) : (updated.avatarFrame ?? cur?.avatarFrame),
+        // 摘框必须显式写 ''（不能用 undefined）：?? 回写链会把 undefined 回落到旧佩戴值，
+        // 导致「摘框保存成功但主页框还在」（真机实测踩坑）
+        avatarFrame: this.framePending ? this.avatarFrame : (updated.avatarFrame ?? cur?.avatarFrame ?? ''),
       };
       const token: string = (AppStorage.get<string>('authToken') ?? '') as string;
       setSession(token, merged);
@@ -432,6 +434,13 @@ export struct EditProfilePage {
   }
 
   private openFrameSheet(): void {
+    // 防御：上一次的 content 若未清理（用户下拉关闭不走路由关闭），残留会导致
+    // 下一次 openBindSheet 静默失败（真机实测：首次能弹、二次起永远弹不出）
+    if (this.frameSheetContent !== null) {
+      this.getUIContext().closeBindSheet(this.frameSheetContent);
+      this.frameSheetContent.dispose();
+      this.frameSheetContent = null;
+    }
     const params = new FrameSheetParams();
     params.avatar = this.avatar;
     params.nickname = this.nickname;
@@ -440,15 +449,28 @@ export struct EditProfilePage {
     params.onClose = (): void => { this.closeFrameSheet(); };
     params.onSelect = (frame: string): void => { this.selectFrame(frame === '' ? null : frame); };
     this.frameSheetContent = new ComponentContent(this.getUIContext(), wrapBuilder(renderFrameSheetWrapper), params);
+    console.info('[FrameSheet] openBindSheet calling');
     this.getUIContext().openBindSheet(this.frameSheetContent, {
       height: 430,
       showClose: true,
+      // 下拉/关闭按钮关闭后立即释放 content，保证下一次能正常弹出
+      onDisappear: (): void => {
+        if (this.frameSheetContent !== null) {
+          this.frameSheetContent.dispose();
+          this.frameSheetContent = null;
+        }
+      },
+    }).then((): void => {
+      console.info('[FrameSheet] openBindSheet resolved');
+    }).catch((e: Error): void => {
+      console.info('[FrameSheet] openBindSheet REJECTED: ' + e.message);
     });
   }
 
   private closeFrameSheet(): void {
     if (this.frameSheetContent !== null) {
       this.getUIContext().closeBindSheet(this.frameSheetContent);
+      this.frameSheetContent.dispose();
       this.frameSheetContent = null;
     }
   }
@@ -481,7 +503,10 @@ export struct EditProfilePage {
               avatarFrame: this.avatarFrame,
               onPickBackground: (): void => { this.onPickProfileBackground(); },
               onPickAvatar: (): void => { this.onPickAvatar(); },
-              onAvatarTap: (): void => { this.openFrameSheet(); },
+              onAvatarTap: (): void => {
+                console.info('[FrameSheet] onAvatarTap fired');
+                this.openFrameSheet();
+              },
             })
             .scale({ x: this.uploadingProfileBackground ? MotionTokens.enterScale : 1, y: this.uploadingProfileBackground ? MotionTokens.enterScale : 1 })
             .animation({ duration: MotionTokens.control, curve: MotionCurves.standard });
