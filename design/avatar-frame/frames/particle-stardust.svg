@@ -2,8 +2,9 @@
 <defs>
 <radialGradient id="av_dust" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient>
 </defs>
-<defs><radialGradient id="av" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient><radialGradient id="orb1" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#7FB5F5"/><stop offset="1" stop-color="#2E62D8"/></radialGradient><radialGradient id="orb2" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#C86DD7"/><stop offset="1" stop-color="#8E3BC8"/></radialGradient><radialGradient id="orb3" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#F2CE72"/><stop offset="1" stop-color="#D9A93C"/></radialGradient></defs>
+<defs><radialGradient id="av" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient><radialGradient id="orb1" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#7FB5F5"/><stop offset="1" stop-color="#2E62D8"/></radialGradient><radialGradient id="orb2" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#C86DD7"/><stop offset="1" stop-color="#8E3BC8"/></radialGradient><radialGradient id="orb3" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#F2CE72"/><stop offset="1" stop-color="#D9A93C"/></radialGradient><radialGradient id="neb" cx="0.5" cy="0.5" r="0.5"><stop offset="0.8" stop-color="#4C8DF0" stop-opacity="0"/><stop offset="0.9" stop-color="#4C8DF0" stop-opacity="0.14"/><stop offset="0.97" stop-color="#4C8DF0" stop-opacity="0"/></radialGradient></defs>
 <circle r="52" fill="url(#av)"/>
+<circle r="66" fill="url(#neb)"/>
 <circle cx="60.0" cy="0.0" r="0.70" fill="rgb(91,127,255)" opacity="0.35"/>
 <circle cx="60.0" cy="0.0" r="0.35" fill="rgb(79,136,254)" opacity="0.9"/>
 <circle cx="-49.7" cy="44.2" r="1.16" fill="rgb(55,174,241)" opacity="0.64"/>
@@ -117,6 +118,15 @@
 <circle cx="-1.0" cy="55.1" r="0.49" fill="rgb(14,187,252)" opacity="0.4"/>
 <circle cx="-37.9" cy="40.8" r="0.63" fill="rgb(44,178,243)" opacity="0.4"/>
 <circle cx="-56.0" cy="6.7" r="0.77" fill="rgb(120,144,229)" opacity="0.4"/>
+<circle cx="49.6" cy="37.6" r="3.8" fill="rgb(59,152,254)" stroke="#062E6E" stroke-width="0.7"/>
+<circle cx="-57.1" cy="-25.8" r="3.4" fill="rgb(180,118,219)" stroke="#062E6E" stroke-width="0.7"/>
+<circle cx="46.8" cy="-40.9" r="3.6" fill="rgb(228,147,96)" stroke="#062E6E" stroke-width="0.7"/>
+<circle cx="65.0" cy="-11.1" r="1.1" fill="#FFFFFF" opacity="0.8"/>
+<circle cx="11.3" cy="62.1" r="1.1" fill="#FFFFFF" opacity="0.8"/>
+<circle cx="-8.8" cy="-60.5" r="1.1" fill="#FFFFFF" opacity="0.8"/>
+<circle cx="-59.8" cy="27.1" r="1.1" fill="#FFFFFF" opacity="0.8"/>
+<circle cx="22.6" cy="-60.2" r="1.1" fill="#FFFFFF" opacity="0.8"/>
+<circle cx="-32.0" cy="53.8" r="1.1" fill="#FFFFFF" opacity="0.8"/>
 <circle cx="0.0" cy="-63.0" r="13.2" fill="#7FB5F5" opacity="0.2"/>
 <circle cx="0.0" cy="-63.0" r="5.5" fill="url(#orb1)"/>
 <circle cx="-1.6" cy="-64.7" r="1.54" fill="#FFFFFF" opacity="0.85"/>

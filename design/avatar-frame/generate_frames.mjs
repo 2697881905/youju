@@ -6,7 +6,7 @@
 // 由 ProfileIdentity 以 Image 叠加在头像上层，badge 非空时渲染。
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = join(__dirname, 'frames');
@@ -64,7 +64,7 @@ function orb(mk, gid, x, y, r, c1, c2, glowOp) {
 const GLOW_ROT = -14;
 
 // A · 轨道卫星环（精修）：轨道前后穿插 + 背景卫星被头像遮挡 + 轨道刻度点 + 卫星柔光晕
-function orbital() {
+function orbitalInner(v) {
   const parts = [];
   const mk = (n, a) => parts.push(tag(n, a));
   const defs = [`<radialGradient id="av" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient>`];
@@ -79,23 +79,26 @@ function orbital() {
   // 后半轨道（远侧）+ 刻度点
   mk('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53', fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.6, opacity: 0.7 });
   mk('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53', fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.4, opacity: 0.45, 'stroke-dasharray': '1.5 8' });
-  // 背景卫星（被头像遮挡一部分 → 轨道穿到头像后面的纵深证据）
-  orb(mk, 'bal2', BALLS[1].x, BALLS[1].y, BALLS[1].r, BALLS[1].c1, BALLS[1].c2, 0.22);
+  // 背景卫星：v2 藏在头像正后（被完全遮挡），v3 移到轨道右上可见段
+  const backSat = v >= 3 ? { x: 69.9, y: -36.8, r: 5.5 } : { x: 25.97, y: -40.0, r: 5.5 };
+  orb(mk, 'bal2', backSat.x, backSat.y, backSat.r, BALLS[1].c1, BALLS[1].c2, 0.22);
   // 主渐变环
   const STOPS = [[0, '#5B7FFF'], [0.3, '#00C6FB'], [0.6, '#2EE6D6'], [1, '#8A7BFF']];
   segRing(mk, 64, 7, STOPS, true);
-  // 前半轨道（近侧，压头像下沿）
+  // 前半轨道（近侧，压头像下沿）+ v3 前轨道刻度
   mk('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53', fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.8, opacity: 0.85 });
+  if (v >= 3) mk('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53', fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2, opacity: 0.5, 'stroke-dasharray': '1.5 9' });
   // 前景卫星两颗（带柔光晕 + 高光）
   orb(mk, 'bal1', BALLS[0].x, BALLS[0].y, BALLS[0].r, BALLS[0].c1, BALLS[0].c2, 0.2);
   orb(mk, 'bal3', BALLS[2].x, BALLS[2].y, BALLS[2].r, BALLS[2].c1, BALLS[2].c2, 0.2);
   mk('path', { d: 'M 44 -58 L 46.5 -52 L 52 -49.5 L 46.5 -47 L 44 -41.5 L 41.5 -47 L 36 -49.5 L 41.5 -52 Z', fill: '#FFFFFF', opacity: 0.95 });
   mk('circle', { cx: 44, cy: -49.5, r: 1.5, fill: '#FFFFFF' });
-  return wrap('orbital', parts.join('\n'));
+  return parts.join('\n');
 }
+export function orbital(v = 3) { return wrap('orbital', orbitalInner(v)); }
 
 // B · 三环足迹（精修）：轨迹暗环 + 三层呼吸光晕 + 弧长节奏拉开 + 端点球光晕
-function threeRing() {
+function threeRingInner(v) {
   const parts = [];
   const mk = (n, a) => parts.push(tag(n, a));
   const defs = [`<radialGradient id="av" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient>`];
@@ -114,20 +117,24 @@ function threeRing() {
   ARCS.forEach(a => mk('circle', { r: a.r, fill: 'none', stroke: a.c0, 'stroke-width': 8, opacity: 0.13 }));
   // 外环三层呼吸光晕
   [[26, 0.03], [16, 0.06], [10, 0.12]].forEach(([gw, op]) => mk('circle', { r: 84, fill: 'none', stroke: '#5B7FFF', 'stroke-width': gw, opacity: op }));
-  // 三段弧（圆头）
+  // 三段弧（圆头）+ v3 同色宽晕（弧自身发光）+ v3 起点标记
   ARCS.forEach(a => {
     const startDeg = a.start;
     const endDeg = startDeg + 360 * a.len;
     const p0 = [a.r * Math.cos(startDeg * Math.PI / 180), a.r * Math.sin(startDeg * Math.PI / 180)];
     const p1 = [a.r * Math.cos(endDeg * Math.PI / 180), a.r * Math.sin(endDeg * Math.PI / 180)];
-    mk('path', { d: `M ${p0[0].toFixed(1)} ${p0[1].toFixed(1)} A ${a.r} ${a.r} 0 ${(a.len > 0.5) ? 1 : 0} 1 ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}`, fill: 'none', stroke: `url(#g${a.r})`, 'stroke-width': 8, 'stroke-linecap': 'round' });
+    const arcD = `M ${p0[0].toFixed(1)} ${p0[1].toFixed(1)} A ${a.r} ${a.r} 0 ${(a.len > 0.5) ? 1 : 0} 1 ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}`;
+    if (v >= 3) mk('path', { d: arcD, fill: 'none', stroke: a.c0, 'stroke-width': 16, opacity: 0.15, 'stroke-linecap': 'round' });
+    mk('path', { d: arcD, fill: 'none', stroke: `url(#g${a.r})`, 'stroke-width': 8, 'stroke-linecap': 'round' });
+    if (v >= 3) mk('circle', { cx: p0[0].toFixed(1), cy: p0[1].toFixed(1), r: 2.2, fill: a.c0, opacity: 0.6 });
     orb(mk, `cap${a.r}`, p1[0], p1[1], 5.4, a.cap, a.c0, 0.22);
   });
-  return wrap('rings3', parts.join('\n'));
+  return parts.join('\n');
 }
+export function threeRing(v = 3) { return wrap('rings3', threeRingInner(v)); }
 
 // C · 粒子星尘环（精修）：底部聚簇 + 环外逸散 + 发光珠大光晕 + 内圈微尘
-function particle() {
+function particleInner(v) {
   const parts = [];
   const mk = (n, a) => parts.push(tag(n, a));
   const defs = [`<radialGradient id="av" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#F9C7DB"/><stop offset="0.55" stop-color="#E2497F"/><stop offset="1" stop-color="#8E2750"/></radialGradient>`];
@@ -137,8 +144,10 @@ function particle() {
     { gid: 'orb3', x: -58, y: 30, r: 4, c1: '#F2CE72', c2: '#D9A93C' },
   ];
   BALLS.forEach(b => defs.push(`<radialGradient id="${b.gid}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="${b.c1}"/><stop offset="1" stop-color="${b.c2}"/></radialGradient>`));
+  if (v >= 3) defs.push('<radialGradient id="neb" cx="0.5" cy="0.5" r="0.5"><stop offset="0.8" stop-color="#4C8DF0" stop-opacity="0"/><stop offset="0.9" stop-color="#4C8DF0" stop-opacity="0.14"/><stop offset="0.97" stop-color="#4C8DF0" stop-opacity="0"/></radialGradient>');
   parts.push(`<defs>${defs.join('')}</defs>`);
   avatar(mk, 52);
+  if (v >= 3) mk('circle', { r: 66, fill: 'url(#neb)' });
   const D_STOPS = [[0, '#5B7FFF'], [0.3, '#00C6FB'], [0.6, '#C86DD7'], [1, '#F0A32F']];
   // 主环粒子 70 粒（黄金角分布 + 底部聚簇）
   for (let i = 0; i < 70; i++) {
@@ -188,15 +197,31 @@ function particle() {
     const a = th * Math.PI / 180;
     mk('circle', { cx: (r * Math.cos(a)).toFixed(1), cy: (r * Math.sin(a) * 0.97).toFixed(1), r: (0.35 + (i % 5) * 0.14).toFixed(2), fill: rgbStr(c), opacity: 0.4 });
   }
+  // v3 主打粒子（描边墨点）+ 白色小闪点
+  if (v >= 3) {
+    [[38, 3.8], [205, 3.4], [318, 3.6]].forEach(hd => {
+      const a = hd[0] * Math.PI / 180;
+      mk('circle', { cx: (63 * Math.cos(a)).toFixed(1), cy: (63 * Math.sin(a) * 0.97).toFixed(1), r: hd[1], fill: rgbStr(sample(D_STOPS, hd[0] / 360)), stroke: '#062E6E', 'stroke-width': 0.7 });
+    });
+    [[350, 66], [80, 65], [262, 63], [155, 66], [290, 66], [120, 64]].forEach(sp => {
+      const a = sp[0] * Math.PI / 180;
+      mk('circle', { cx: (sp[1] * Math.cos(a)).toFixed(1), cy: (sp[1] * Math.sin(a) * 0.97).toFixed(1), r: 1.1, fill: '#FFFFFF', opacity: 0.8 });
+    });
+  }
   BALLS.forEach(b => orb(mk, b.gid, b.x, b.y, b.r, b.c1, b.c2, 0.2));
-  return wrap('dust', parts.join('\n'));
+  return parts.join('\n');
 }
+export function particle(v = 3) { return wrap('dust', particleInner(v)); }
 
 const FRAMES = [
   { id: 'orbital-satellite', svg: orbital() },
   { id: 'three-ring-traces', svg: threeRing() },
   { id: 'particle-stardust', svg: particle() },
 ];
-FRAMES.forEach(f => writeFileSync(join(OUT, `${f.id}.svg`), f.svg));
-console.log(`精修版已生成 ${FRAMES.length} 款：`);
-FRAMES.forEach(f => console.log(`  ${join(OUT, f.id + '.svg')}`));
+const IS_MAIN = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (IS_MAIN) {
+  FRAMES.forEach(f => writeFileSync(join(OUT, `${f.id}.svg`), f.svg));
+  console.log(`精修版已生成 ${FRAMES.length} 款：`);
+  FRAMES.forEach(f => console.log(`  ${join(OUT, f.id + '.svg')}`));
+}
+export { orbitalInner, threeRingInner, particleInner };

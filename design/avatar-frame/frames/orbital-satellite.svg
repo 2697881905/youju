@@ -6,9 +6,9 @@
 <circle r="52" fill="url(#av)"/>
 <path d="M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53" fill="none" stroke="#8FB6F8" stroke-width="1.6" opacity="0.7"/>
 <path d="M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53" fill="none" stroke="#FFFFFF" stroke-width="2.4" opacity="0.45" stroke-dasharray="1.5 8"/>
-<circle cx="26.0" cy="-40.0" r="13.2" fill="#2EE6D6" opacity="0.22"/>
-<circle cx="26.0" cy="-40.0" r="5.5" fill="url(#bal2)"/>
-<circle cx="24.3" cy="-41.6" r="1.54" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="69.9" cy="-36.8" r="13.2" fill="#2EE6D6" opacity="0.22"/>
+<circle cx="69.9" cy="-36.8" r="5.5" fill="url(#bal2)"/>
+<circle cx="68.3" cy="-38.4" r="1.54" fill="#FFFFFF" opacity="0.85"/>
 <path d="M 64.0 0.0 A 64 64 0 0 1 63.6 6.7" fill="none" stroke="rgb(91,127,255)" stroke-width="24" opacity="0.03"/>
 <path d="M 63.6 6.7 A 64 64 0 0 1 62.6 13.3" fill="none" stroke="rgb(86,131,255)" stroke-width="24" opacity="0.03"/>
 <path d="M 62.6 13.3 A 64 64 0 0 1 60.9 19.8" fill="none" stroke="rgb(81,135,255)" stroke-width="24" opacity="0.03"/>
@@ -270,6 +270,7 @@
 <path d="M 63.2 -10.0 A 64 64 0 0 1 63.4 -8.5 A 64 64 0 0 1 63.8 -5.0" fill="none" stroke="rgb(134,128,253)" stroke-width="7"/>
 <path d="M 63.8 -5.0 A 64 64 0 0 1 63.9 -3.5 A 64 64 0 0 1 64.0 -0.0" fill="none" stroke="rgb(137,125,254)" stroke-width="7"/>
 <path d="M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53" fill="none" stroke="#8FB6F8" stroke-width="1.8" opacity="0.85"/>
+<path d="M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.5" stroke-dasharray="1.5 9"/>
 <circle cx="-57.2" cy="41.9" r="18.0" fill="#7FB5F5" opacity="0.2"/>
 <circle cx="-57.2" cy="41.9" r="7.5" fill="url(#bal1)"/>
 <circle cx="-59.4" cy="39.6" r="2.10" fill="#FFFFFF" opacity="0.85"/>
