@@ -55,7 +55,9 @@ export struct OrbitalFrameLayer {
   }
 
   private satSize(): number {
-    return 44 * this.unitScale();
+    // 卫星图 viewBox 已扩到 56（光晕改为 r26 径向渐变到 0 透明，避免方形硬裁）；
+    // 按 56 渲染可保持球体视觉直径仍为 15vp（7.5*2 设计单位）。
+    return 56 * this.unitScale();
   }
 
   // 倾斜星轨上的位置，vp 偏移（相对层中心）。轨道椭圆 rx70 ry26（2026-11-30 用户要求收拢，原 80/30）
@@ -99,7 +101,8 @@ export struct OrbitalFrameLayer {
       this.thetaBlue = v;
       this.frontBlue = this.frontFactor(v);
     });
-    this.animGold = this.createAnim(16250, 'linear', false, 180, 540, (v: number) => {
+    // 与蓝色卫星同周期（8750ms 走 360°）→ 两球角速度完全一致，保持 180° 相位差对称运行
+    this.animGold = this.createAnim(8750, 'linear', false, 180, 540, (v: number) => {
       this.thetaGold = v;
       this.frontGold = this.frontFactor(v);
     });
@@ -130,52 +133,52 @@ export struct OrbitalFrameLayer {
           .width(this.boxSize())
           .height(this.boxSize())
           .interpolation(ImageInterpolation.High)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
         Image($r('app.media.frame_orbital_sat_blue'))
           .width(this.satSize())
           .height(this.satSize())
           .translate({ x: this.trackX(this.thetaBlue), y: this.trackY(this.thetaBlue) })
           .opacity(1 - this.frontBlue)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
         Image($r('app.media.frame_orbital_sat_gold'))
           .width(this.satSize())
           .height(this.satSize())
           .translate({ x: this.trackX(this.thetaGold), y: this.trackY(this.thetaGold) })
           .opacity(1 - this.frontGold)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
       } else {
         Image($r('app.media.frame_orbital_ring'))
           .width(this.boxSize())
           .height(this.boxSize())
           .interpolation(ImageInterpolation.High)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
         Image($r('app.media.frame_orbital_trackfront'))
           .width(this.boxSize())
           .height(this.boxSize())
           .interpolation(ImageInterpolation.High)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
         Image($r('app.media.frame_orbital_halo'))
           .width(this.boxSize())
           .height(this.boxSize())
           .interpolation(ImageInterpolation.High)
           .opacity(this.haloOpacity)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
         Image($r('app.media.frame_orbital_sat_blue'))
           .width(this.satSize())
           .height(this.satSize())
           .translate({ x: this.trackX(this.thetaBlue), y: this.trackY(this.thetaBlue) })
           .opacity(this.frontBlue)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
         Image($r('app.media.frame_orbital_sat_gold'))
           .width(this.satSize())
           .height(this.satSize())
           .translate({ x: this.trackX(this.thetaGold), y: this.trackY(this.thetaGold) })
           .opacity(this.frontGold)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.Transparent)
       }
     }
     .width(this.avatarSize)
     .height(this.avatarSize)
-    .hitTestBehavior(HitTestMode.None)
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 }

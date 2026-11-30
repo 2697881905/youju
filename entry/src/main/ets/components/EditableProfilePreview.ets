@@ -3,8 +3,7 @@ import { resolveDisplayImageUrl } from '../services/api';
 import { Avatar } from '../design/components/Avatar';
 import { OrbitalFrameLayer, startFrameWobble } from './OrbitalFrameLayer';
 import animator, { AnimatorResult } from '@ohos.animator';
-import { resolveSettingsIcon } from '../utils/settingsIcons';
-import { Pressable } from '../design/motion/Pressable';
+import { GlassPillButton } from '../design/components/GlassPillButton';
 import { ColorTokens } from '../design/tokens/color';
 import { IconTokens } from '../design/tokens/icon';
 import { RadiusTokens } from '../design/tokens/radius';
@@ -99,18 +98,21 @@ export struct EditableProfilePreview {
             })
             .borderRadius(RadiusTokens.pill).clip(true).hitTestBehavior(HitTestMode.None)
           if (this.avatarFrame === 'orbital' && this.badge !== '') {
-            // 创始成员动效头像框（佩戴态）：背层垫头像下、前层盖头像上形成真实遮挡
-            OrbitalFrameLayer({ avatarSize: 94, part: 'back' })
-              .position({ x: 15, y: 8 })
-            this.avatarInner()
-            OrbitalFrameLayer({ avatarSize: 94, part: 'front' })
-              .position({ x: 15, y: 8 })
-            // ⚠️ 点击热区必须叠在最上层：H7 实测 hitTestBehavior(None) 的上层兄弟会吞掉
-            // 头像本体的 onClick（无框态点击正常、佩戴态点击失效即此因）
-            Column()
-              .width(94).height(94)
-              .position({ x: 15, y: 8 })
-              .onClick((): void => { this.onAvatarTap(); })
+            // 创始成员动效头像框（佩戴态）：背层垫头像下、前层盖头像上形成真实遮挡。
+            // 组合容器统转 ±3°——框+头像+热区一起晃，与主页 ProfileIdentity 同款。
+            Stack({ alignContent: Alignment.Center }) {
+              OrbitalFrameLayer({ avatarSize: 94, part: 'back' })
+              this.avatarInner()
+              OrbitalFrameLayer({ avatarSize: 94, part: 'front' })
+              // ⚠️ 点击热区必须叠在最上层：H7 实测 hitTestBehavior(None) 的上层兄弟会吞掉
+              // 头像本体的 onClick（无框态点击正常、佩戴态点击失效即此因）
+              Column()
+                .width(94).height(94)
+                .onClick((): void => { this.onAvatarTap(); })
+            }
+            .width(94).height(94)
+            .rotate({ z: 1, angle: this.wobbleAngle })
+            .position({ x: 15, y: 8 })
           } else {
             this.avatarInner()
           }
@@ -153,12 +155,24 @@ export struct EditableProfilePreview {
       }
       .width('100%').padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, bottom: SpaceTokens.sm })
 
+      // 与「我的」页「草稿箱」按钮同款：GlassPillButton（系统玻璃模糊底 + 细描边 +
+      // floatingBar 圆角 + 柔和投影 + Pressable 按压动效），内容区 useSystemMaterial=false 走玻璃兜底。
       Row({ space: SpaceTokens.sm }) {
         Column() {
-          this.editorAction('修改背景', (): void => { this.onPickBackground(); })
+          GlassPillButton({
+            label: '修改背景',
+            icon: 'edit',
+            fillWidth: true,
+            action: (): void => { this.onPickBackground(); },
+          })
         }.layoutWeight(1)
         Column() {
-          this.editorAction('修改头像', (): void => { this.onPickAvatar(); })
+          GlassPillButton({
+            label: '修改头像',
+            icon: 'edit',
+            fillWidth: true,
+            action: (): void => { this.onPickAvatar(); },
+          })
         }.layoutWeight(1)
       }
       .width('100%').padding({ bottom: SpaceTokens.xs })
@@ -167,28 +181,6 @@ export struct EditableProfilePreview {
     .backgroundColor('#52000000')
   }
 
-  @Builder
-  private editorAction(label: string, action: () => void): void {
-    Pressable({
-      fillWidth: true,
-      visualHeight: LayoutTokens.segmentedHeight,
-      touchTargetHeight: LayoutTokens.minTouchTarget,
-      action: action,
-    }) {
-      Row({ space: SpaceTokens.inlineTight }) {
-        SymbolGlyph(resolveSettingsIcon('edit')).fontSize(IconTokens.compact).fontColor([ColorTokens.icon])
-        Text(label)
-          .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
-          .fontWeight(TypeTokens.headline.weight).fontColor(ColorTokens.primary)
-      }
-      .width(160).height(LayoutTokens.segmentedHeight)
-      .padding({ left: SpaceTokens.md, right: SpaceTokens.md })
-      .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-      .backgroundColor(Color.Transparent)
-      .border({ width: LayoutTokens.glassBorderWidth, color: ColorTokens.barBorder, style: BorderStyle.Solid })
-      .borderRadius(RadiusTokens.lg)
-    }
-  }
 
   build() {
     Stack({ alignContent: Alignment.BottomStart }) {

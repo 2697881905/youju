@@ -5,8 +5,8 @@ import { CircleTab } from '../components/CircleTab';
 import { CircleOnboarding } from '../components/CircleOnboarding';
 import { MessagePage } from './MessagePage';
 import { ProfilePage, PROFILE_SEGMENTS, BOOKMARK_SEGMENTS } from './ProfilePage';
-import { initAuthStorage, getToken, getUserId, setPrivacyAgreed, isPrivacyAgreed, clearSession, PRIVACY_POLICY_VERSION } from '../utils/auth';
-import { getUnreadCount, getDmUnreadCount, getMe, recordPrivacyConsent, followTag, listTags, getPost, PostWithComments, resolveDisplayImageUrl } from '../services/api';
+import { initAuthStorage, getToken, getUserId, getCurrentUser, setSession, setPrivacyAgreed, isPrivacyAgreed, clearSession, PRIVACY_POLICY_VERSION } from '../utils/auth';
+import { getUnreadCount, getDmUnreadCount, getMe, recordPrivacyConsent, followTag, listTags, getPost, PostWithComments, resolveDisplayImageUrl, updateMe } from '../services/api';
 import { Tag } from '../models/types';
 import { safeShowToast } from '../utils/toast';
 import { AppModalController } from '../utils/modal';
@@ -29,6 +29,7 @@ import { resolveSettingsIcon } from '../utils/settingsIcons';
 import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 import { EXTERNAL_SHARE_ENABLED } from '../utils/share';
 import { ProfileHeader } from '../components/ProfileHeader';
+import { FrameSheetParams, FrameSheetView } from '../components/FrameSheetView';
 import { ImmersiveSegmentBar } from '../design/components/ImmersiveSegmentBar';
 import { User } from '../models/types';
 import { common } from '@kit.AbilityKit';
@@ -359,6 +360,20 @@ struct PrivacyConsentDialog {
   }
 }
 
+// 主页头像点击 → 更换头像框半页面（命令式 ComponentContent 用）：
+// 与编辑资料页同款全局 @Builder + class 参数，视图本体在 FrameSheetView。
+@Builder
+function renderProfileFrameSheetWrapper($$: FrameSheetParams): void {
+  FrameSheetView({
+    avatar: $$.avatar,
+    nickname: $$.nickname,
+    badge: $$.badge,
+    avatarFrame: $$.avatarFrame,
+    onClose: $$.onClose,
+    onSelect: $$.onSelect,
+  })
+}
+
 // 协议弹窗参数对象：ComponentContent 需要「全局 @Builder + class 参数」——页面闭包与 @Builder
 // 方法引用均无法进 ComponentContent；回调闭包捕获 Index 的 this，在 showPrivacyDialog 内构造。
 // 关闭走 closeCustomDialog(content)：同步可靠，不依赖 dialogId（其 Promise 真机实为弹窗关闭时
@@ -499,6 +514,9 @@ struct Index {
   @State showCircleDropdown: boolean = false;
   // —— 「我的」页顶栏共享状态：顶栏（我的/分享/设置 + 资料区 + 主分段栏）同样驻留标题栏 ——
   @State profileUser: User = {};
+  // 「我的」页头像点击 → 更换头像框半页面（命令式 content；选款即提交，无二次保存）
+  private profileFrameSheetContent: ComponentContent<FrameSheetParams> | null = null;
+  private profileFrameRequestSeq: number = 0;
   @State profileFollowingCount: number = 0;
   @State profileFollowerCount: number = 0;
   @State profileTotalLikes: number = 0;
@@ -757,6 +775,11 @@ struct Index {
     if (this.profileEditReturnEndTimer !== 0) {
       clearTimeout(this.profileEditReturnEndTimer);
       this.profileEditReturnEndTimer = 0;
+    }
+    // 主页换框半页面：销毁时释放 content（不 closeBindSheet，避免销毁期 UIContext 不可用）
+    if (this.profileFrameSheetContent !== null) {
+      this.profileFrameSheetContent.dispose();
+      this.profileFrameSheetContent = null;
     }
   }
 
@@ -1955,6 +1978,73 @@ struct Index {
     return this.statusBarHeight + PROFILE_TITLE_ROW_VP;
   }
 
+  // 主页头像点击 → 更换头像框半页面（命令式 openBindSheet，与编辑资料页同款）。
+  // 与编辑页「暂存随保存提交」不同：主页没有保存按钮，选款即调 updateMe 提交并回写会话/主页态。
+  private openProfileFrameSheet(): void {
+    if (!this.profileLoggedIn()) {
+      return;
+    }
+    if (this.profileFrameSheetContent !== null) {
+      this.getUIContext().closeBindSheet(this.profileFrameSheetContent);
+      this.profileFrameSheetContent.dispose();
+      this.profileFrameSheetContent = null;
+    }
+    const params: FrameSheetParams = new FrameSheetParams();
+    params.avatar = this.profileUser.avatar ?? '';
+    params.nickname = this.profileUser.nickname ?? '有据用户';
+    params.badge = this.profileUser.badge ?? '';
+    params.avatarFrame = this.profileUser.avatarFrame ?? '';
+    params.onClose = (): void => { this.closeProfileFrameSheet(); };
+    params.onSelect = (frame: string): void => { this.selectProfileFrame(frame); };
+    this.profileFrameSheetContent =
+      new ComponentContent(this.getUIContext(), wrapBuilder(renderProfileFrameSheetWrapper), params);
+    this.getUIContext().openBindSheet(this.profileFrameSheetContent, {
+      height: 430,
+      showClose: true,
+      onDisappear: (): void => {
+        if (this.profileFrameSheetContent !== null) {
+          this.profileFrameSheetContent.dispose();
+          this.profileFrameSheetContent = null;
+        }
+      },
+    }).catch((e: Error): void => {
+      hilog.error(0x0000, 'ProfileFrame', 'openBindSheet failed: %{public}s', e.message);
+    });
+  }
+
+  private closeProfileFrameSheet(): void {
+    if (this.profileFrameSheetContent !== null) {
+      this.getUIContext().closeBindSheet(this.profileFrameSheetContent);
+      this.profileFrameSheetContent.dispose();
+      this.profileFrameSheetContent = null;
+    }
+  }
+
+  // 主页换框即提交：成功后回写会话（ProfilePage 的 authAvatarFrame 监听同步主页）并直接更新主页态。
+  // 连续点选用序号防旧响应覆盖新选择。
+  private selectProfileFrame(kind: string): void {
+    const value: string | null = kind === '' ? null : kind;
+    const seq: number = this.profileFrameRequestSeq + 1;
+    this.profileFrameRequestSeq = seq;
+    updateMe({ avatarFrame: value }).then((): void => {
+      if (seq !== this.profileFrameRequestSeq) {
+        return;
+      }
+      const cur: User | null = getCurrentUser();
+      if (cur !== null) {
+        cur.avatarFrame = kind;
+        setSession((AppStorage.get<string>('authToken') ?? '') as string, cur);
+      }
+      this.profileUser.avatarFrame = kind;
+      safeShowToast(this.getUIContext(), { message: kind === '' ? '已摘除头像框' : '头像框已更新' });
+    }).catch((e: Error): void => {
+      if (seq !== this.profileFrameRequestSeq) {
+        return;
+      }
+      safeShowToast(this.getUIContext(), { message: e.message.length > 0 ? e.message : '头像框更新失败' });
+    });
+  }
+
   // 资料区封面按容器宽等比例(16:10)铺满整行（用户定稿 2026-10-31：不限宽、不留白边），
   // 各断点同一表达式；圆角与左右呼吸由外层 padding 承担。
   // 资料区本体（ProfileHeader 只呈现，跳转/登录引导等意图在这里接线）
@@ -1973,6 +2063,7 @@ struct Index {
       followerCount: this.profileFollowerCount,
       totalLikes: this.profileTotalLikes,
       onBackground: onBackground,
+      onAvatarTap: (): void => { this.openProfileFrameSheet(); },
       onOpenFollowing: (): void => { this.openProfileFollow('following'); },
       onOpenFollowers: (): void => { this.openProfileFollow('followers'); },
       onEdit: (): void => { this.getUIContext().getRouter().pushUrl({ url: 'pages/EditProfilePage' }); },

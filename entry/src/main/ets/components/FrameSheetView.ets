@@ -1,5 +1,6 @@
 import { safeShowToast } from '../utils/toast';
 import { OrbitalFrameLayer, startFrameWobble } from './OrbitalFrameLayer';
+import { RingFrameLayer } from './RingFrameLayer';
 import animator, { AnimatorResult } from '@ohos.animator';
 import { Avatar } from '../design/components/Avatar';
 import { ColorTokens } from '../design/tokens/color';
@@ -64,6 +65,12 @@ export struct FrameSheetView {
           .position({ x: 32, y: 32 })
         OrbitalFrameLayer({ avatarSize: 96, part: 'front' })
           .position({ x: 32, y: 32 })
+      } else if (this.selected === 'traces' || this.selected === 'stardust') {
+        // 预留：锁定款未来开放后可直接试戴（当前 selected 只会是 ''/orbital）
+        RingFrameLayer({ ring: this.selected, frameSize: 96 })
+          .position({ x: 32, y: 32 })
+        Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 96 })
+          .position({ x: 32, y: 32 })
       } else {
         Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 96 })
           .position({ x: 32, y: 32 })
@@ -74,24 +81,30 @@ export struct FrameSheetView {
   }
 
   @Builder
-  private frameCard(thumbRes: ResourceStr | null, label: string, value: string,
+  private frameCard(ringRes: ResourceStr | null, label: string, value: string,
     locked: boolean, lockTip: string): void {
     Column({ space: 4 }) {
-      Stack() {
-        if (thumbRes !== null) {
-          Image(thumbRes)
-            .width(72).height(72)
-            .opacity(locked ? 0.4 : 1)
-        } else {
-          Column() {
-            Text('无框')
-              .fontSize(12).fontFamily(TypeTokens.fontFamily)
-              .fontColor(this.selected === '' ? ColorTokens.brand : ColorTokens.tertiary)
+      // 图标区统一 72vp 圆底：四款都渲染真实头像；轨道卫星叠真实三维框层，
+      // 三环/星尘叠真实框层 + 程序动效。40vp 头像对应的框层直径≈85vp，与 84vp 卡片同宽不压邻卡。
+      Stack({ alignContent: Alignment.Center }) {
+        if (value === 'orbital') {
+          Stack({ alignContent: Alignment.Center }) {
+            OrbitalFrameLayer({ avatarSize: 40, part: 'back' })
+            Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 40 })
+            OrbitalFrameLayer({ avatarSize: 40, part: 'front' })
           }
-          .width(72).height(72)
-          .borderRadius(RadiusTokens.pill)
-          .border({ width: 1.5, color: this.selected === '' ? ColorTokens.brand : ColorTokens.barBorder, style: BorderStyle.Dashed })
-          .backgroundColor(ColorTokens.subtle)
+          .width(40).height(40)
+          .opacity(locked ? 0.4 : 1)
+        } else if (value === '') {
+          Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 40 })
+            .opacity(locked ? 0.4 : 1)
+        } else if (ringRes !== null) {
+          // 未开放款：真实框层 + 程序动效（三环慢转 / 星尘反向慢转+呼吸），真实头像覆盖中心。
+          // 框环半径约 20~27.5vp 环绕 40vp 头像；锁定态只降框环透明度，头像本体保持清晰。
+          RingFrameLayer({ ring: value, frameSize: 72 })
+            .opacity(locked ? 0.4 : 1)
+          Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 40 })
+            .zIndex(1)
         }
         if (locked) {
           SymbolGlyph($r('sys.symbol.lock'))
@@ -99,6 +112,9 @@ export struct FrameSheetView {
             .position({ x: 50, y: 3 })
         }
       }
+      .width(72).height(72)
+      .borderRadius(RadiusTokens.pill)
+      .backgroundColor(ColorTokens.subtle)
       Text(label)
         .fontSize(11).fontFamily(TypeTokens.fontFamily)
         .fontWeight(TypeTokens.headline.weight)
@@ -127,15 +143,17 @@ export struct FrameSheetView {
   build() {
     Column({ space: SpaceTokens.md }) {
       Text('更换头像框')
-        .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-        .fontWeight(TypeTokens.headline.weight).fontColor(ColorTokens.primary)
+        .fontSize(TypeTokens.headline.size).fontFamily(TypeTokens.fontFamilySerif)
+        .fontWeight(TypeTokens.headline.weight)
+        .lineHeight(TypeTokens.headline.lineHeight)
+        .fontColor(ColorTokens.primary)
       this.framePreview()
       // 款式四卡：无框 / 轨道卫星（badge 资格）/ 三环足迹（锁）/ 粒子星尘（锁）
       Row({ space: SpaceTokens.xs }) {
         this.frameCard(null, '无框', '', false, '')
-        this.frameCard($r('app.media.frame_thumb_orbital'), '轨道卫星', 'orbital', this.badge === '', '该框为前 1000 名用户专属')
-        this.frameCard($r('app.media.frame_thumb_traces'), '三环足迹', 'traces', true, '敬请期待，后续版本开放')
-        this.frameCard($r('app.media.frame_thumb_stardust'), '粒子星尘', 'stardust', true, '敬请期待，后续版本开放')
+        this.frameCard(null, '轨道卫星', 'orbital', this.badge === '', '该框为前 1000 名用户专属')
+        this.frameCard($r('app.media.frame_traces_ring'), '三环足迹', 'traces', true, '敬请期待，后续版本开放')
+        this.frameCard($r('app.media.frame_stardust_ring'), '粒子星尘', 'stardust', true, '敬请期待，后续版本开放')
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)

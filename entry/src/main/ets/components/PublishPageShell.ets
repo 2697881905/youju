@@ -37,9 +37,11 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
+import { requestSystemBarRefresh } from '../utils/systemBar';
+import { isDarkMode } from '../utils/theme';
 import { GlassTitleRow } from '../design/components/HdsGlassBackSurface';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType } from '@kit.UIDesignKit';
-import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier, window } from '@kit.ArkUI';
 import type {
   HdsNavigationTitleBarOptions,
   TitleBarContentOptions,
@@ -97,6 +99,12 @@ export struct PublishPageShell {
   @Builder
   emptyContent(): void {}
 
+  // HDS 标题栏挂载期会回写系统栏属性；发布页走 HDS 内容驱动自适应（用户拍板），
+  // 只做一次挂载补设，不做轮询（轮询会把自适应切回的浅色图标再次覆盖）。
+  aboutToAppear(): void {
+    requestSystemBarRefresh();
+  }
+
   // 形态动画定时器：销毁后回调不再写已销毁实例的状态
   aboutToDisappear(): void {
     if (this.backNavTimer !== 0) {
@@ -115,6 +123,12 @@ export struct PublishPageShell {
 
   private isReady(): boolean {
     return this.progressTotal > 0 && this.progressValue >= this.progressTotal;
+  }
+
+  // 系统栏固定主题色（用户拍板 2026-12-01）：发布编辑页放弃内容驱动自适应；
+  // HDS 两态同值，滚动切换时不再按系统深浅把图标冲白。
+  private fixedSystemBarStyle(): window.SystemBarStyle {
+    return { statusBarContentColor: isDarkMode() ? '#FFFFFFFF' : '#FF000000' };
   }
 
   private titleBarOptions(): HdsNavigationTitleBarOptions {
@@ -267,6 +281,7 @@ export struct PublishPageShell {
       }
       .mode(NavigationMode.Stack)
       .titleBar(this.titleBarOptions())
+      .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
       .titleMode(HdsNavigationTitleMode.MINI)
       .bindToScrollable([this.scroller])
       .clip(false)

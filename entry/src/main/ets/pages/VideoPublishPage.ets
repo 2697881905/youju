@@ -524,7 +524,7 @@ struct VideoPublishPage {
   collectionBlock(): void {
     Reveal({ index: 2 }) {
       Column({ space: SpaceTokens.sm }) {
-        this.blockCaption('加入合集', '')
+
         PublishCollectionPicker({ selectedId: $selectedCollectionId })
       }
       .width('100%')

@@ -480,9 +480,10 @@ export struct EditProfilePage {
     HdsNavigation() {
       Column() {
         Scroll(this.pageScroller) {
-          Column({ space: 20 }) {
-            // 穿底让位：状态栏 + MINI 栏高
+          Column() {
+            // 穿底让位：状态栏 + MINI 栏高（呼吸间距统一交给内容列 padding，避免双层让位）
             GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
+            Column({ space: 20 }) {
             // 资料预览也是图片编辑面：背景和头像都在最终主页位置直接修改。
             Column({ space: SpaceTokens.sm }) {
             EditableProfilePreview({
@@ -582,8 +583,10 @@ export struct EditProfilePage {
           .width('100%');
         }
         .width('100%')
-        .constraintSize({ minHeight: '100%' })
-        .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 16, bottom: 32 })
+        .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: SpaceTokens.md, bottom: 32 })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: '100%' })
       }
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .layoutWeight(1)

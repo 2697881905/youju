@@ -33,6 +33,8 @@ export struct ProfileIdentity {
     }
   }
   @Prop onBackground: boolean = false;
+  // 本人主页点头像 → 宿主拉起「更换头像框」半页面；他人主页不传（默认空，点击无动作）
+  onAvatarTap: () => void = (): void => {};
 
   private genderLabel(): string {
     return this.gender === 1 ? '男' : this.gender === 2 ? '女' : '保密';
@@ -85,6 +87,11 @@ export struct ProfileIdentity {
               OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'back' })
               Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
               OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'front' })
+              // 点击热区叠最上层：框层会吞下层兄弟点击（编辑页同款实证），保证佩戴态也能唤起换框
+              Column()
+                .width(this.onBackground ? 94 : 114)
+                .height(this.onBackground ? 94 : 114)
+                .onClick((): void => { this.onAvatarTap(); })
             }
             .width(this.onBackground ? 94 : 114)
             .height(this.onBackground ? 94 : 114)
@@ -93,6 +100,7 @@ export struct ProfileIdentity {
           } else {
             Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
               .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
+              .onClick((): void => { this.onAvatarTap(); })
           }
         }
       }

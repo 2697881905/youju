@@ -713,7 +713,7 @@ struct TextPublishPage {
   collectionBlock(): void {
     Reveal({ index: 1 }) {
       Column({ space: SpaceTokens.sm }) {
-        this.blockCaption('加入合集', '')
+
         PublishCollectionPicker({ selectedId: $selectedCollectionId })
       }
       .width('100%')

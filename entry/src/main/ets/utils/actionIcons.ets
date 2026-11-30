@@ -34,6 +34,8 @@ const ACTION_ICONS: Map<string, Resource> = new Map<string, Resource>([
   ['chevronRight', $r('sys.symbol.chevron_right')],
   ['phone', $r('app.media.device_phone')],
   ['book', $r('sys.symbol.book')],
+  // 编辑动作（编辑资料页「修改背景/修改头像」玻璃胶囊钮）：官方铅笔符号
+  ['edit', $r('sys.symbol.pencil_line')],
   // 复制文案（主页分享）：官方叠文档符号，走 SymbolGlyph 通道
   ['copyText', $r('sys.symbol.doc_text_on_doc_text')],
   ['draftBox', $r('sys.symbol.archivebox')],

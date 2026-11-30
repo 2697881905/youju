@@ -87,9 +87,16 @@ const haloSvg = `${HEAD}`
 
 // ---- 卫星小图（画布中心即球心，App 端按轨道角做椭圆位移）----
 function satSvg(gid, c1, c2, glowC) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="-22 -22 44 44"><defs>`
-    + `<radialGradient id="${gid}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient>${FILTERS}</defs>`
-    + tag('circle', { r: 20.3, fill: glowC, opacity: 0.32, filter: 'url(#b6)' })
+  // 光晕改用径向渐变并在 r=26 处收敛到 0 透明（旧版 feGaussianBlur 光晕延伸到方形画布边缘
+  // 被硬裁，真机表现为「矩形光晕」）；viewBox 扩到 56 给光晕留边距，球仍为 r7.5。
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="-28 -28 56 56"><defs>`
+    + `<radialGradient id="${gid}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient>`
+    + `<radialGradient id="${gid}glow" cx="0.5" cy="0.5" r="0.5">`
+    + `<stop offset="0" stop-color="${glowC}" stop-opacity="0.32"/>`
+    + `<stop offset="0.55" stop-color="${glowC}" stop-opacity="0.16"/>`
+    + `<stop offset="1" stop-color="${glowC}" stop-opacity="0"/>`
+    + `</radialGradient></defs>`
+    + tag('circle', { r: 26, fill: `url(#${gid}glow)` })
     + tag('circle', { r: 7.5, fill: `url(#${gid})` })
     + tag('circle', { cx: -2.3, cy: -2.3, r: 2.2, fill: '#FFFFFF', opacity: 0.9 })
     + `</svg>\n`;
@@ -100,8 +107,8 @@ const jobs = [
   { name: 'frame_orbital_trackback', svg: backSvg, size: 660 },
   { name: 'frame_orbital_trackfront', svg: frontSvg, size: 660 },
   { name: 'frame_orbital_halo', svg: haloSvg, size: 660 },
-  { name: 'frame_orbital_sat_blue', svg: satSvg('sb', '#7FB5F5', '#2E62D8', '#7FB5F5'), size: 160 },
-  { name: 'frame_orbital_sat_gold', svg: satSvg('sg', '#F2CE72', '#D9A93C', '#F2CE72'), size: 160 },
+  { name: 'frame_orbital_sat_blue', svg: satSvg('sb', '#7FB5F5', '#2E62D8', '#7FB5F5'), size: 200 },
+  { name: 'frame_orbital_sat_gold', svg: satSvg('sg', '#F2CE72', '#D9A93C', '#F2CE72'), size: 200 },
 ];
 
 // ---- 款式缩略图（更换头像框半页面卡片）：orbital/traces/stardust 三款，中性「据」字头像占位 ----

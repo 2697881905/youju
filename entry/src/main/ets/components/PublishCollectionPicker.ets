@@ -61,12 +61,18 @@ export struct PublishCollectionPicker {
         },
       }) {
         Row({ space: SpaceTokens.inlineTight }) {
+          // 该行即区块 Title：与发布页 blockCaption 同款（callout/600/secondary），
+          // 选择状态 + 箭头直接并入标题行，不再另外渲染「加入合集」标题。
           Text('加入合集')
             .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-            .fontColor(ColorTokens.primary)
+            .fontWeight(TypeTokens.headline.weight)
+            .lineHeight(TypeTokens.callout.lineHeight)
+            .fontColor(ColorTokens.secondary)
             .layoutWeight(1)
           Text(this.selectedTitle().length > 0 ? this.selectedTitle() : (this.loading ? '加载中…' : '不加入'))
-            .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
+            .fontSize(TypeTokens.caption.size).fontFamily(TypeTokens.fontFamily)
+            .fontWeight(TypeTokens.caption.weight)
+            .lineHeight(TypeTokens.caption.lineHeight)
             .fontColor(this.selectedId > 0 ? ColorTokens.brand : ColorTokens.tertiary)
           Image($r('app.media.chevron_right'))
             .width(IconTokens.compact).height(IconTokens.compact)

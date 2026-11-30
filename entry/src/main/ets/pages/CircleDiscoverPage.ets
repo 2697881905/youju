@@ -691,11 +691,14 @@ export struct CircleDiscoverPage {
     })
   }
 
-  // 让位量：外壳 enableComponentSafeArea=false，内容从窗口原点起算，
-  // 必须自己补 statusBar + 栏体高（同三个发布页的 topInset 算法）。
-  // 2026-11-22 加 bottomBuilder 分段行（82 = 40 本体 + 14/28 投影净空）。
+  // 让位量：外壳 enableComponentSafeArea=false，内容从窗口原点起算，必须补 statusBar + 栏体高。
+  // 分段行（bottomBuilder）= 14 上净空 + 40 轨道 + 28 下投影净空；让位止于「轨道底 + 2vp」，
+  // 首个内容（eyebrow/搜索框）自带 12vp 上边距 → 合计 14vp，与 Title↔分段栏同口径
+  // （segmentBarTopRoom）；28 投影净空保留，首元素只叠入其中 12vp。
   private topInset(): number {
-    return this.statusBarHeight + PUBLISH_BAR_ROW_VP + SpaceTokens.sm + CircleDiscoverPage.SEG_BUILDER_ROW_H;
+    return this.statusBarHeight + PUBLISH_BAR_ROW_VP
+      + LayoutTokens.segmentBarTopRoom + LayoutTokens.segmentBarHeight
+      + (LayoutTokens.segmentBarTopRoom - SpaceTokens.md);
   }
 
   build() {
@@ -719,7 +722,7 @@ export struct CircleDiscoverPage {
             Search({ value: this.keyword, placeholder: '搜圈子名或分类' })
               .height(40)
               .backgroundColor($r('sys.color.comp_background_tertiary'))
-              .margin({ left: SpaceTokens.base, right: SpaceTokens.base, bottom: SpaceTokens.sm })
+              .margin({ left: SpaceTokens.base, right: SpaceTokens.base, top: SpaceTokens.md, bottom: SpaceTokens.sm })
               .onChange((value: string): void => { this.keyword = value; })
           }
 

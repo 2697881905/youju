@@ -33,10 +33,13 @@ import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
 import { GlassBlurStyle, getSheetImmersiveMaterial, isSystemMaterialActive } from '../utils/immersiveMaterial';
 import { buildPageTransition } from '../utils/styles';
+import { requestSystemBarRefresh } from '../utils/systemBar';
 import { Pressable } from '../design/motion/Pressable';
 import { resolveTextPosterStyle, posterBucketOf, TEXT_POSTER_STYLES, TextPosterStyleOption } from '../utils/poster/posterTokens';
 import { renderPosterThumbnail } from '../utils/poster/posterRender';
 import { isSerifTypefaceReady } from '../utils/poster/posterText';
+import { window } from '@kit.ArkUI';
+import { isDarkMode } from '../utils/theme';
 import { image } from '@kit.ImageKit';
 
 const MAX_SELECTED_TAGS: number = 3;
@@ -109,6 +112,7 @@ struct PhotoPublishPage {
   // 从 AI 优化预览页返回：预览页「应用所选」写入会话后在这里一次性取走回填（分项采纳，
   // spec 1c：未勾选的部分保持原稿）；直接取消/返回则取不到，原稿不动。
   onPageShow(): void {
+    requestSystemBarRefresh();
     const applied: AiPolishApplied | null = aiPolishPreviewStore.takeApplied();
     if (applied === null) {
       return;
@@ -161,6 +165,13 @@ struct PhotoPublishPage {
   // 交给 HdsNavigation.bindToScrollable 驱动顶栏渐变模糊（同一实例挂 Scroll，不经 @Prop 复制）
   private publishScroller: Scroller = new Scroller();
 
+  // 系统栏固定主题色（用户拍板 2026-12-01）：发布编辑页也放弃内容驱动自适应；
+  // HDS 两态同值，滚动切换时不再按系统深浅把图标冲白。
+  private fixedSystemBarStyle(): window.SystemBarStyle {
+    return { statusBarContentColor: isDarkMode() ? '#FFFFFFFF' : '#FF000000' };
+  }
+
+
   private calcDraftProgress(): number {
     let done: number = 0;
     if (this.title.trim().length > 0) {
@@ -190,6 +201,8 @@ struct PhotoPublishPage {
   }
 
   aboutToAppear(): void {
+    // 只做一次挂载补设；发布页走 HDS 内容驱动自适应（用户拍板），轮询会覆盖自适应故移除。
+    requestSystemBarRefresh();
     aiAssistEnabled()
       .then((enabled: boolean): void => { this.aiEnabled = enabled; })
       .finally((): void => { this.aiStatusLoaded = true; });
@@ -745,7 +758,7 @@ struct PhotoPublishPage {
   collectionBlock(): void {
     Reveal({ index: 2 }) {
       Column({ space: SpaceTokens.sm }) {
-        this.blockCaption('加入合集', '')
+
         PublishCollectionPicker({ selectedId: $selectedCollectionId })
       }
       .width('100%')
@@ -860,6 +873,7 @@ struct PhotoPublishPage {
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
     .titleBar(this.photoTitleBarOptions())
+    .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
     .bindToScrollable([this.publishScroller])
     .clip(false)
     .width('100%')

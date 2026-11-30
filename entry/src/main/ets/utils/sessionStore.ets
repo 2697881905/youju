@@ -36,6 +36,7 @@ const KEY_TOKEN_ENC: string = 'authTokenEnc';
 const KEY_USER_ID: string = 'authUserId';
 const KEY_NICKNAME: string = 'authNickname';
 const KEY_AVATAR: string = 'authAvatar';
+const KEY_AVATAR_FRAME: string = 'authAvatarFrame';
 const KEY_PROFILE_BACKGROUND: string = 'authProfileBackground';
 const KEY_BIO: string = 'authBio';
 const KEY_GENDER: string = 'authGender';
@@ -56,6 +57,7 @@ interface SessionFields {
   authUserId: string;
   authNickname: string;
   authAvatar: string;
+  authAvatarFrame: string;
   authProfileBackground: string;
   authBio: string;
   authGender: number;
@@ -70,6 +72,7 @@ function defaultSession(): SessionFields {
     authUserId: '',
     authNickname: '',
     authAvatar: '',
+    authAvatarFrame: '',
     authProfileBackground: '',
     authBio: '',
     authGender: 0,
@@ -230,6 +233,7 @@ function readSession(): SessionFields {
     s.authUserId = _prefs.getSync(KEY_USER_ID, '') as string;
     s.authNickname = _prefs.getSync(KEY_NICKNAME, '') as string;
     s.authAvatar = _prefs.getSync(KEY_AVATAR, '') as string;
+    s.authAvatarFrame = _prefs.getSync(KEY_AVATAR_FRAME, '') as string;
     s.authProfileBackground = _prefs.getSync(KEY_PROFILE_BACKGROUND, '') as string;
     s.authBio = _prefs.getSync(KEY_BIO, '') as string;
     s.authGender = _prefs.getSync(KEY_GENDER, 0) as number;
@@ -256,6 +260,7 @@ export function saveSessionSnapshot(): void {
     _prefs.putSync(KEY_USER_ID, (AppStorage.get<string>(KEY_USER_ID) ?? '') as string);
     _prefs.putSync(KEY_NICKNAME, (AppStorage.get<string>(KEY_NICKNAME) ?? '') as string);
     _prefs.putSync(KEY_AVATAR, (AppStorage.get<string>(KEY_AVATAR) ?? '') as string);
+    _prefs.putSync(KEY_AVATAR_FRAME, (AppStorage.get<string>(KEY_AVATAR_FRAME) ?? '') as string);
     _prefs.putSync(KEY_PROFILE_BACKGROUND, (AppStorage.get<string>(KEY_PROFILE_BACKGROUND) ?? '') as string);
     _prefs.putSync(KEY_BIO, (AppStorage.get<string>(KEY_BIO) ?? '') as string);
     _prefs.putSync(KEY_GENDER, (AppStorage.get<number>(KEY_GENDER) ?? 0) as number);
@@ -277,6 +282,7 @@ function writeSession(s: SessionFields): void {
     _prefs.putSync(KEY_USER_ID, s.authUserId);
     _prefs.putSync(KEY_NICKNAME, s.authNickname);
     _prefs.putSync(KEY_AVATAR, s.authAvatar);
+    _prefs.putSync(KEY_AVATAR_FRAME, s.authAvatarFrame);
     _prefs.putSync(KEY_PROFILE_BACKGROUND, s.authProfileBackground);
     _prefs.putSync(KEY_BIO, s.authBio);
     _prefs.putSync(KEY_GENDER, s.authGender);
@@ -293,6 +299,7 @@ function hydrateAppStorage(s: SessionFields): void {
   AppStorage.setOrCreate(KEY_USER_ID, s.authUserId);
   AppStorage.setOrCreate(KEY_NICKNAME, s.authNickname);
   AppStorage.setOrCreate(KEY_AVATAR, s.authAvatar);
+  AppStorage.setOrCreate(KEY_AVATAR_FRAME, s.authAvatarFrame);
   AppStorage.setOrCreate(KEY_PROFILE_BACKGROUND, s.authProfileBackground);
   AppStorage.setOrCreate(KEY_BIO, s.authBio);
   AppStorage.setOrCreate(KEY_GENDER, s.authGender);

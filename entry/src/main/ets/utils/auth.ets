@@ -56,7 +56,8 @@ export function getCurrentUser(): User | null {
   const bio: string = (AppStorage.get<string>('authBio') ?? '') as string;
   const gender: number = (AppStorage.get<number>('authGender') ?? 0) as number;
   const isAdmin: boolean = (AppStorage.get<boolean>('authIsAdmin') ?? false) as boolean;
-  return { id, nickname, avatar, profileBackground, bio, gender, isAdmin } as User;
+  const avatarFrame: string = (AppStorage.get<string>('authAvatarFrame') ?? '') as string;
+  return { id, nickname, avatar, profileBackground, bio, gender, isAdmin, avatarFrame } as User;
 }
 
 export function setSession(token: string, user: User): void {
@@ -68,6 +69,8 @@ export function setSession(token: string, user: User): void {
   AppStorage.setOrCreate('authBio', user.bio ?? '');
   AppStorage.setOrCreate('authGender', user.gender ?? 0);
   AppStorage.setOrCreate('authIsAdmin', user.isAdmin ? true : false);
+  // 头像框佩戴（''=无框）：必须进会话层，否则摘框/换框后 @StorageLink 监听不到，主页残留旧框。
+  AppStorage.setOrCreate('authAvatarFrame', user.avatarFrame ?? '');
   // 会话整份落盘（dataPreferences，flushSync 即时写盘）：登录后立刻杀进程也不丢。
   saveSessionSnapshot();
   // token 另存硬件加密 Asset Store（安全加固，防沙箱/备份提取明文）。
@@ -92,6 +95,7 @@ export function clearSession(): void {
   AppStorage.setOrCreate('authBio', '');
   AppStorage.setOrCreate('authGender', 0);
   AppStorage.setOrCreate('authIsAdmin', false);
+  AppStorage.setOrCreate('authAvatarFrame', '');
   // 未读计数是 PersistentStorage 持久化的。若不复位：用户从没打开过「消息」页就登出时，
   // 唯一会清零的 MessagePage.resetData() 不会执行 → 红点残留，且冷启动后仍显示
   // 上一账号的未读数（隐私观感问题，审核会实际点）。

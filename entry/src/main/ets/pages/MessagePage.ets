@@ -52,9 +52,10 @@ import type {
   HdsTitleBarContentStyle,
   HdsNavigationIconItemStyle,
 } from '@kit.UIDesignKit';
-import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier, window } from '@kit.ArkUI';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
 import { requestSystemBarRefresh } from '../utils/systemBar';
+import { isDarkMode } from '../utils/theme';
 
 // 消息分段：通知 | 私信（导出给 Index 的标题栏渲染；本页 Swiper 与之共享选中态）
 export const MESSAGE_SEGMENTS: SegmentedItem[] = [
@@ -184,10 +185,10 @@ export struct MessagePage {
   // 通知/私信两个列表各一个 Scroller：交给 bindToScrollable 驱动标题栏渐变模糊
   private notifScroller: Scroller = new Scroller();
   private dmScroller: Scroller = new Scroller();
-  // 模糊完成态：滚动过模糊终点后顶栏切白（同首页定稿行为）
-  // 模糊出图开关：**绝对偏移** >0 即开（updateBarOnBlur 喂 currentOffset）——每帧增量正负
-  // 会被松手回弹的负帧打灭（「松手模糊消失」根因，「我的」页同款修复）
-  @State msgBarScrolled: boolean = false;
+  // 滚动状态只作系统栏补设的翻转判据，**不参与标题栏 options 渲染**：
+  // 曾用 @State 门控 blurRadius，翻转时整条 titleBar 重建 → bottomBuilder 分段栏重挂，
+  // 用户报「内容穿过分段栏时分段栏闪烁一瞬」。模糊改为常驻（见 messageHdsTitleBarOptions）。
+  private barScrolledCache: boolean = false;
   // 状态栏高度（Index 启动时写入 AppStorage）：穿底内缩 = 状态栏 + 56vp 标题行
   @StorageProp('statusBarHeight') statusBarHeight: number = 0;
 
@@ -198,11 +199,10 @@ export struct MessagePage {
     const scroller: Scroller = seg === 1 ? this.dmScroller : this.notifScroller;
     const offset: number = scroller?.currentOffset()?.yOffset ?? 0;
     const scrolled: boolean = offset > 0;
-    if (scrolled !== this.msgBarScrolled) {
-      this.msgBarScrolled = scrolled;
-    }
-    // 滚回顶部：HDS 会在此回写系统栏内容色，去抖补设（utils/systemBar.ets）
-    if (offset <= 0) {
+    // 只在跨越「顶部/穿底」时补设系统栏，不写 @State（写状态会重建标题栏 → 分段栏闪烁）。
+    // 进入穿底与回顶两个时刻 HDS 都会回写系统栏属性，浅色模式下用户看到一瞬浅色。
+    if (scrolled !== this.barScrolledCache) {
+      this.barScrolledCache = scrolled;
       requestSystemBarRefresh();
     }
   }
@@ -1399,10 +1399,11 @@ onSystemNoticeRefreshSignal(): void {
     const style: TitleBarStyleOptions = {
       scrollEffectOpts: scrollEffect,
       originalStyle: {
-        // maskExtraHeight 压 0 让磨砂正好停在栏底；blurRadius 即模糊出图开关（见上）
+        // maskExtraHeight 压 0 让磨砂正好停在栏底；blurRadius 常驻（原按滚动门控会重建整条
+        // titleBar，导致 bottomBuilder 分段栏重挂闪烁；栏后纯画布时 IMMERSIVE 模糊仅差 2~3 级灰度）
         backgroundStyle: {
           backgroundColor: Color.Transparent,
-          blurRadius: this.msgBarScrolled ? MESSAGE_BLUR_RADIUS : 0,
+          blurRadius: MESSAGE_BLUR_RADIUS,
           maskExtraHeight: 0,
         },
         contentStyle: restContentStyle,
@@ -1452,6 +1453,14 @@ onSystemNoticeRefreshSignal(): void {
       materialType: HDS_MATERIAL_TYPE_IMMERSIVE,
       materialLevel: HDS_MATERIAL_LEVEL_EXQUISITE,
     };
+  }
+
+  // 系统栏固定主题色（用户拍板 2026-12-01）：保留 bottomBuilder 分段栏材质、放弃内容驱动
+  // 自适应。显式两态同值让 HDS 滚动特效切换时也使用主题色，不再按系统深浅把图标冲白
+  // （浅色画布上「一瞬变浅」的根因）。
+  private fixedSystemBarStyle(): window.SystemBarStyle {
+    // SystemBarStyle 只收 ARGB 字符串（ResourceColor 不兼容）：按应用主题给纯黑/纯白。
+    return { statusBarContentColor: isDarkMode() ? '#FFFFFFFF' : '#FF000000' };
   }
 
   // 标题栏官方菜单项（图标钮，官方 content.menu 槽，华为官方图标库 SymbolGlyphModifier 承载）：
@@ -1891,6 +1900,7 @@ onSystemNoticeRefreshSignal(): void {
     .backgroundColor(ColorTokens.canvas)
     }
     .titleBar(this.messageHdsTitleBarOptions())
+    .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
     .titleMode(HdsNavigationTitleMode.MINI)
     // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。
     .mode(NavigationMode.Stack)

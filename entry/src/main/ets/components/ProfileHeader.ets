@@ -20,6 +20,7 @@ export struct ProfileHeader {
   @Prop badge: string = '';
   @Prop avatarFrame: string = '';
   @Prop onBackground: boolean = false;
+  onAvatarTap: () => void = (): void => {};
   onOpenFollowing: () => void = (): void => {};
   onOpenFollowers: () => void = (): void => {};
   onEdit: () => void = (): void => {};
@@ -38,6 +39,7 @@ export struct ProfileHeader {
         badge: this.badge,
         avatarFrame: this.avatarFrame,
         onBackground: this.onBackground,
+        onAvatarTap: this.onAvatarTap,
       })
       Row({ space: SpaceTokens.sm }) {
         ProfileStatItem({

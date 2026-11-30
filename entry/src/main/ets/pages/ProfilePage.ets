@@ -61,6 +61,9 @@ export struct ProfilePage {
   @StorageLink('authProfileBackground') @Watch('onProfileCacheChange') _syncProfileBackground: string = '';
   @StorageLink('authBio') @Watch('onProfileCacheChange') _syncBio: string = '';
   @StorageLink('authGender') @Watch('onProfileCacheChange') _syncGender: number = 0;
+  // 头像框佩戴（''=无框）：摘框/换框时其它资料键都不变，必须单独订阅，
+  // 否则保存返回主页后 this.user.avatarFrame 仍是旧值（主页残留已摘掉的框）。
+  @StorageLink('authAvatarFrame') @Watch('onProfileCacheChange') _syncAvatarFrame: string = '';
   // 订阅登录账号：切换账号（如老张↔小美互测）时重拉「我的」资料/计数/帖子，
   // 否则 TabContent 内组件被保留，残留上一个账号的关注/粉丝数、帖子列表。
   @StorageLink('authUserId') @Watch('onUserChange') uid: string = '';
@@ -285,7 +288,7 @@ export struct ProfilePage {
       gender: u.gender,
       bio: u.bio,
       badge: this.user.badge,
-      avatarFrame: this.user.avatarFrame,
+      avatarFrame: u.avatarFrame ?? '',
       followTags: this.user.followTags,
     };
     if (this.ready) {

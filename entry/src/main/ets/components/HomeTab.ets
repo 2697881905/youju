@@ -47,8 +47,9 @@ import type {
   HdsTitleBarContentStyle,
   HdsNavigationIconItemStyle,
 } from '@kit.UIDesignKit';
-import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { isDarkMode } from '../utils/theme';
 
 type SortKey = 'hot' | 'latest' | 'recommend';
 // 信息源模式：导出给 Index 的标题栏共用（@Link 的类型必须与 HomeTab 完全一致）。
@@ -210,6 +211,9 @@ export struct HomeTab {
   }
   // 标语收合态：信息流滚过阈值后收起「真实经验，有据可循」（品牌块 56→32，Row 自动居中「有据」行）
   @State brandCompact: boolean = false;
+  // 滚动翻转判据（普通成员，不参与渲染）：跨过顶部/穿底时补设系统栏，
+  // 避免 HDS 回写把浅色模式的系统栏冲成一瞬浅色。
+  private feedBarScrolled: boolean = false;
   // 原先这里还有一个 `brandOnBlur`（滚动到位把品牌行/分段栏切白）。已随顶栏换材质退役：
   // IMMERSIVE + EXQUISITE 档下栏面是亮的，切白反而隐形。基准 §7.6.29 / 防漂移第 28 条。
 
@@ -222,8 +226,10 @@ export struct HomeTab {
     // 会返回 undefined（类型声明非可选但真机已复现，release 包因此崩溃杀进程，见故障报告
     // 2026-10-09 Pocket 2）——未就绪时按 0（静止态）处理，Scroll 创建后 onDidScroll 自然接管
     const offset: number = this.feedScrollers[seg]?.currentOffset()?.yOffset ?? 0;
-    // 滚回顶部：HDS 会在此回写系统栏内容色，去抖补设（utils/systemBar.ets）
-    if (offset <= 0) {
+    const scrolled: boolean = offset > 0;
+    // 进入穿底 / 回顶都补设：HDS 在两处会回写系统栏属性（浅色模式一瞬变浅）。
+    if (scrolled !== this.feedBarScrolled) {
+      this.feedBarScrolled = scrolled;
       requestSystemBarRefresh();
     }
     const compact: boolean = offset > BRAND_COMPACT_THRESHOLD_VP;
@@ -231,7 +237,15 @@ export struct HomeTab {
       this.getUIContext().animateTo({ duration: MotionTokens.base, curve: MotionCurves.decelerate }, () => {
         this.brandCompact = compact;
       });
+      // 品牌行折叠会重建标题栏（stackBuilder），HDS 同步回写系统栏 → 补设一次
+      requestSystemBarRefresh();
     }
+  }
+
+  // 系统栏固定主题色（用户拍板 2026-12-01）：保留 bottomBuilder 分段栏材质、放弃内容驱动
+  // 自适应。两态同值让 HDS 滚动切换时也用主题色，不再按系统深浅把图标冲白。
+  private fixedSystemBarStyle(): window.SystemBarStyle {
+    return { statusBarContentColor: isDarkMode() ? '#FFFFFFFF' : '#FF000000' };
   }
 
   aboutToAppear(): void {
@@ -1088,14 +1102,15 @@ export struct HomeTab {
       }
       .width('100%')
       .constraintSize({ minHeight: '100%' })
-      .padding({
+.padding({
         left: SpaceTokens.sm,
         right: SpaceTokens.sm,
-        // 与分段栏底的 28vp 投影净空直接衔接（原 +5 魔法数删除，用户反馈
-        // 「与内容区间距减少」2026-10-28；净空本身是材质投影衰减区不可减）
         top: 0,
         bottom: SpaceTokens.md,
       })
+      // 与分段栏的间距对齐 Title↔分段栏（segmentBarTopRoom = 14vp）：内容区起点在
+      // bottomBuilder 行底（含 28vp 投影净空），内容列上移 14vp 后首帖距分段栏 14vp。
+      .offset({ y: -LayoutTokens.segmentBarTopRoom })
     }
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     .scrollable(ScrollDirection.Vertical)
@@ -1367,6 +1382,7 @@ export struct HomeTab {
         // 顶部区域已迁至 Navigation 标题栏层（STANDARD 模式下内容后绘制，
         // 溢出裁剪关闭后飞行卡仍可越过标题栏区域——见真机回归清单）。
         .zIndex(this.feedMode === 'daily' ? 1001 : 0)
+
       }
       .width('100%')
       .height('100%')
@@ -1380,6 +1396,7 @@ export struct HomeTab {
     .height('100%')
     }
     .titleBar(this.homeHdsTitleBarOptions())
+    .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
     .titleMode(HdsNavigationTitleMode.MINI)
     // 默认 Auto 在展开宽度（Mate X7 实测 707.2vp）切 Split：navBar 列被压成 240vp 且右栏常驻
     // 预留，整页挤在左侧窄列。单栏页必须显式 Stack，同 mainNav（见 Index.ets 内注释）。

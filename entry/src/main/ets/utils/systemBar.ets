@@ -7,9 +7,9 @@
 //（必须晚于 HDS 的回写帧，立即补设会被下一帧覆盖——同挂载期 3s 补设的教训）。
 let refresher: (() => void) | null = null;
 // 多段连发时刻：HDS 的回写发生在回弹沉降后、时刻不定（真机两次复现分别在 <0.6s 与 ~2.9s，
-// 与单发 400ms 去抖构成竞速，有输有赢）。连发四发、最后一发 3s——与挂载期 3s 补设同刻，
-// 任何 ≤3s 的回写都会被最后一发压住；HDS 回写只发生一次，连发不会互相打架。
-const REFRESH_SHOTS_MS: number[] = [400, 1000, 1800, 3000];
+// 路由页挂载/转场实测可能更晚）。短闪用 32/120ms 抢在肉眼可辨前恢复，尾部 4.5/6/8s
+// 兜住晚回写；HDS 回写只发生一次，连发不会互相打架。
+const REFRESH_SHOTS_MS: number[] = [32, 120, 400, 1000, 1800, 3000, 4500, 6000, 8000];
 let pendingTimers: number[] = [];
 
 export function setSystemBarRefresher(fn: () => void): void {
