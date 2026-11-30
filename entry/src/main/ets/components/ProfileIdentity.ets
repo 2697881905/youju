@@ -60,24 +60,28 @@ export struct ProfileIdentity {
             .borderRadius(RadiusTokens.pill)
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
-          if (this.badge.length > 0) {
-            // 创始成员头像框（2026-11-30 创始人定稿：头像框而不是文字标）：金色 sweep 渐变圆环
-            // 垫在头像下层，头像盖住环心只露 3vp 边缘，浅色卡面/封面照片上都可读，无文字对比度问题
-            Column()
-              .width(this.onBackground ? 100 : 120)
-              .height(this.onBackground ? 100 : 120)
-              .borderRadius(RadiusTokens.pill)
-              .sweepGradient({
-                center: [this.onBackground ? 50 : 60, this.onBackground ? 50 : 60],
-                start: 0,
-                end: 360,
-                colors: [['#F6D77E', 0.0], ['#DFA23C', 0.35], ['#B87718', 0.7], ['#F6D77E', 1.0]],
-              })
-              .position({ x: this.onBackground ? 7 : 9, y: this.onBackground ? 9 : 13 })
-              .hitTestBehavior(HitTestMode.None)
-          }
           Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
             .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
+          if (this.badge.length > 0) {
+            // 创始成员勋章挂件框（2026-11-30 定稿）：SVG 矢量资产叠加在头像上层——放射刻纹外圈
+            // + 金属渐变主环 + 三枚切面宝石 + 底部绶带；头像从镂空中心透出。绶带文字用原生 Text
+            // 渲染保证清晰度。资产以头像半径 57 为基准（regular 一比一，onBackground 缩放 0.825）。
+            Image($r('app.media.avatar_frame_founder'))
+              .width(this.onBackground ? 132 : 160)
+              .height(this.onBackground ? 132 : 160)
+              .position({ x: this.onBackground ? -9 : -11, y: this.onBackground ? -7 : -7 })
+              .hitTestBehavior(HitTestMode.None)
+            Text('创始成员')
+              .fontSize(TypeTokens.overline.size)
+              .fontFamily(TypeTokens.fontFamilySerif)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#5C3A08')
+              .letterSpacing(1.5)
+              .width(this.onBackground ? 62 : 76)
+              .textAlign(TextAlign.Center)
+              .position({ x: this.onBackground ? 26 : 31, y: this.onBackground ? 81 : 100 })
+              .hitTestBehavior(HitTestMode.None)
+          }
         }
       }
       .width(this.onBackground ? 124 : 150)

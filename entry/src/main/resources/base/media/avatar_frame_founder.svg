@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <defs>
+    <linearGradient id="mg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF7D6"/>
+      <stop offset="0.3" stop-color="#F2CE72"/>
+      <stop offset="0.55" stop-color="#C8952E"/>
+      <stop offset="0.78" stop-color="#8C5A16"/>
+      <stop offset="1" stop-color="#E9BC53"/>
+    </linearGradient>
+    <linearGradient id="gg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE9A8"/>
+      <stop offset="1" stop-color="#D99A2B"/>
+    </linearGradient>
+    <linearGradient id="rg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#C8952E"/>
+      <stop offset="0.5" stop-color="#F2CE72"/>
+      <stop offset="1" stop-color="#C8952E"/>
+    </linearGradient>
+  </defs>
+  <circle cx="80" cy="80" r="72" fill="none" stroke="#D9A93C" stroke-width="4" stroke-dasharray="4 3.2" transform="rotate(9 80 80)"/>
+  <circle cx="80" cy="80" r="75.5" fill="none" stroke="#C8952E" stroke-width="1" opacity="0.9"/>
+  <circle cx="80" cy="80" r="68.5" fill="none" stroke="#C8952E" stroke-width="1" opacity="0.9"/>
+  <circle cx="80" cy="80" r="62" fill="none" stroke="url(#mg)" stroke-width="4.5"/>
+  <circle cx="80" cy="80" r="64.6" fill="none" stroke="#FFF3C6" stroke-width="0.8" opacity="0.85"/>
+  <circle cx="80" cy="80" r="59.4" fill="none" stroke="#8C5A16" stroke-width="0.8" opacity="0.9"/>
+  <path d="M 80 10 L 85 18 L 80 26 L 75 18 Z" fill="url(#gg)" stroke="#8C5A16" stroke-width="0.7"/>
+  <path d="M 80 10 L 80 26 M 75 18 L 85 18" stroke="#FFF3C6" stroke-width="0.6" opacity="0.6" fill="none"/>
+  <path d="M 134 80 L 142 75 L 150 80 L 142 85 Z" fill="url(#gg)" stroke="#8C5A16" stroke-width="0.7"/>
+  <path d="M 134 80 L 150 80 M 142 75 L 142 85" stroke="#FFF3C6" stroke-width="0.6" opacity="0.6" fill="none"/>
+  <path d="M 10 80 L 18 75 L 26 80 L 18 85 Z" fill="url(#gg)" stroke="#8C5A16" stroke-width="0.7"/>
+  <path d="M 10 80 L 26 80 M 18 75 L 18 85" stroke="#FFF3C6" stroke-width="0.6" opacity="0.6" fill="none"/>
+  <path d="M 34 108 L 22 113.5 L 34 119 Z" fill="#8C5A16"/>
+  <path d="M 126 108 L 138 113.5 L 126 119 Z" fill="#8C5A16"/>
+  <path d="M 34 105 L 126 105 Q 131 111 126 117 L 34 117 Q 29 111 34 105 Z" fill="url(#rg)" stroke="#8C5A16" stroke-width="0.7"/>
+</svg>
