@@ -19,9 +19,9 @@ let inner = '';
 COLS.forEach((col, idx) => {
   const x0 = idx * COLW;
   inner += `<text x="${x0 + 115}" y="22" text-anchor="middle" font-size="15" font-weight="600" fill="#1A1A2E" font-family="sans-serif">${col.title}</text>`;
-  [['上一轮 v5', 5, 32], ['本轮 v6', 6, 290]].forEach(([label, v, y]) => {
+  [['上一轮 v6', 6, 32], ['本轮 v7', 7, 290]].forEach(([label, v, y]) => {
     inner += `<svg x="${x0 + 5}" y="${y}" width="220" height="220" viewBox="-110 -110 220 220">${col.inner(v)}</svg>`;
-    inner += `<text x="${x0 + 115}" y="${y + 236}" text-anchor="middle" font-size="13" fill="${label.includes('v6') ? '#1A1A2E' : '#888890'}" font-family="sans-serif">${label}</text>`;
+    inner += `<text x="${x0 + 115}" y="${y + 236}" text-anchor="middle" font-size="13" fill="${label.includes('v7') ? '#1A1A2E' : '#888890'}" font-family="sans-serif">${label}</text>`;
   });
 });
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="690" height="545" viewBox="0 0 690 545">\n<rect width="690" height="545" fill="#FFFFFF"/>\n${inner}\n</svg>\n`;
