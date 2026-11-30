@@ -13,6 +13,26 @@ import animator, { AnimatorOptions, AnimatorResult } from '@ohos.animator';
 // Stack Center 对齐溢出居中——与 Avatar 完全同 position 值即必然同心
 // （金环版同款定位方式，真机验证可靠）。boxSize = 220 设计单位（中心对称，
 // 含辉光溢出边距），asset 由 design/avatar-frame/generate_arkts_assets.mjs 生成。
+// 摆动动效公共入口：由宿主创建并绑定到「框+头像」组合容器（头像随框一起晃）。
+// 导出函数而非组件内部动画——back/front 两层与头像必须同相位，单一驱动源在宿主。
+export function startFrameWobble(onTick: (v: number) => void): AnimatorResult {
+  const anim: AnimatorResult = animator.create({
+    duration: 1600,
+    easing: 'ease-in-out',
+    iterations: -1,
+    direction: 'alternate',
+    delay: 0,
+    fill: 'none',
+    begin: -3,
+    end: 3
+  } as AnimatorOptions);
+  anim.onframe = (value: number): void => {
+    onTick(value);
+  };
+  anim.play();
+  return anim;
+}
+
 @Component
 export struct OrbitalFrameLayer {
   @Prop avatarSize: number = 114;
@@ -22,11 +42,9 @@ export struct OrbitalFrameLayer {
   @State thetaGold: number = 180;
   @State frontGold: number = 0;
   @State haloOpacity: number = 1;
-  @State wobbleAngle: number = 0;
   private animBlue: AnimatorResult | undefined = undefined;
   private animGold: AnimatorResult | undefined = undefined;
   private animHalo: AnimatorResult | undefined = undefined;
-  private animWobble: AnimatorResult | undefined = undefined;
 
   private unitScale(): number {
     return this.avatarSize / 104; // 设计稿头像直径 104 单位
@@ -40,15 +58,15 @@ export struct OrbitalFrameLayer {
     return 44 * this.unitScale();
   }
 
-  // 倾斜星轨上的位置，vp 偏移（相对层中心）
+  // 倾斜星轨上的位置，vp 偏移（相对层中心）。轨道椭圆 rx70 ry26（2026-11-30 用户要求收拢，原 80/30）
   private trackX(thetaDeg: number): number {
     const rad = thetaDeg * Math.PI / 180;
-    return (73.08 * Math.cos(rad) + 12.2 * Math.sin(rad)) * this.unitScale();
+    return (63.95 * Math.cos(rad) + 10.57 * Math.sin(rad)) * this.unitScale();
   }
 
   private trackY(thetaDeg: number): number {
     const rad = thetaDeg * Math.PI / 180;
-    return (-32.54 * Math.cos(rad) + 27.4 * Math.sin(rad)) * this.unitScale();
+    return (-28.47 * Math.cos(rad) + 23.75 * Math.sin(rad)) * this.unitScale();
   }
 
   // 前/后遮罩系数：sinθ>0 为前半程；过零点在轨道最宽处（远离头像），±8° 内线性淡变
@@ -88,9 +106,6 @@ export struct OrbitalFrameLayer {
     this.animHalo = this.createAnim(1440, 'ease-in-out', true, 0.4, 1, (v: number) => {
       this.haloOpacity = v;
     });
-    this.animWobble = this.createAnim(1600, 'ease-in-out', true, -3, 3, (v: number) => {
-      this.wobbleAngle = v;
-    });
   }
 
   aboutToDisappear(): void {
@@ -105,10 +120,6 @@ export struct OrbitalFrameLayer {
     if (this.animHalo !== undefined) {
       this.animHalo.cancel();
       this.animHalo = undefined;
-    }
-    if (this.animWobble !== undefined) {
-      this.animWobble.cancel();
-      this.animWobble = undefined;
     }
   }
 
@@ -165,7 +176,6 @@ export struct OrbitalFrameLayer {
     }
     .width(this.avatarSize)
     .height(this.avatarSize)
-    .rotate({ z: 1, angle: this.wobbleAngle })
     .hitTestBehavior(HitTestMode.None)
   }
 }

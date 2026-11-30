@@ -1,5 +1,6 @@
 import { safeShowToast } from '../utils/toast';
-import { OrbitalFrameLayer } from './OrbitalFrameLayer';
+import { OrbitalFrameLayer, startFrameWobble } from './OrbitalFrameLayer';
+import animator, { AnimatorResult } from '@ohos.animator';
 import { Avatar } from '../design/components/Avatar';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
@@ -30,9 +31,21 @@ export struct FrameSheetView {
   onClose: () => void = (): void => {};
   onSelect: (frame: string) => void = (): void => {};
   @State selected: string = ''; // 本次打开期间的选中款（暂存，试戴预览即时变）
+  @State wobbleAngle: number = 0; // 预览摆动角（框+头像一起晃）
+  private animWobble: AnimatorResult | undefined = undefined;
 
   aboutToAppear(): void {
     this.selected = this.avatarFrame;
+    this.animWobble = startFrameWobble((v: number): void => {
+      this.wobbleAngle = v;
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.animWobble !== undefined) {
+      this.animWobble.cancel();
+      this.animWobble = undefined;
+    }
   }
 
   private pickFrame(kind: string | null): void {

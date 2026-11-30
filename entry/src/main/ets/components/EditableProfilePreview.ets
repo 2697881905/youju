@@ -1,7 +1,8 @@
 import { image } from '@kit.ImageKit';
 import { resolveDisplayImageUrl } from '../services/api';
 import { Avatar } from '../design/components/Avatar';
-import { OrbitalFrameLayer } from './OrbitalFrameLayer';
+import { OrbitalFrameLayer, startFrameWobble } from './OrbitalFrameLayer';
+import animator, { AnimatorResult } from '@ohos.animator';
 import { resolveSettingsIcon } from '../utils/settingsIcons';
 import { Pressable } from '../design/motion/Pressable';
 import { ColorTokens } from '../design/tokens/color';
@@ -32,23 +33,34 @@ export struct EditableProfilePreview {
   @Prop uploadingBackground: boolean = false;
   @Prop badge: string = ''; // 头像框资格凭据（服务端授予、客户端只读）
   @Prop avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框）
+  @State wobbleAngle: number = 0; // 佩戴态整体摆动角（框+头像一起晃）
+  private animWobble: AnimatorResult | undefined = undefined;
   onPickBackground: () => void = (): void => {};
   onPickAvatar: () => void = (): void => {};
   onAvatarTap: () => void = (): void => {}; // 点头像 → 宿主拉起「更换头像框」半页面
 
-  // 头像内层：本地 PixelMap 预览优先（选图后未保存态），否则走 URL；点头像拉起换框半页面。
-  // 显式 position(15,8)（94 居中于 124×110 的左上坐标），与框层完全同公式 → 必然同心。
+  aboutToAppear(): void {
+    this.animWobble = startFrameWobble((v: number): void => {
+      this.wobbleAngle = v;
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.animWobble !== undefined) {
+      this.animWobble.cancel();
+      this.animWobble = undefined;
+    }
+  }
+
+  // 头像内层：本地 PixelMap 预览优先（选图后未保存态），否则走 URL。
+  // 佩戴态由组合容器统一定位/摆动/点击，内层不再自带 position 与 onClick。
   @Builder
   private avatarInner(): void {
     if (this.avatarPreview) {
       Image(this.avatarPreview)
         .width(94).height(94).borderRadius(RadiusTokens.pill).objectFit(ImageFit.Cover).clip(true)
-        .position({ x: 15, y: 8 })
-        .onClick((): void => { this.onAvatarTap(); })
     } else {
       Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 94 })
-        .position({ x: 15, y: 8 })
-        .onClick((): void => { this.onAvatarTap(); })
     }
   }
 
@@ -91,6 +103,12 @@ export struct EditableProfilePreview {
             this.avatarInner()
             OrbitalFrameLayer({ avatarSize: 94, part: 'front' })
               .position({ x: 15, y: 8 })
+            // ⚠️ 点击热区必须叠在最上层：H7 实测 hitTestBehavior(None) 的上层兄弟会吞掉
+            // 头像本体的 onClick（无框态点击正常、佩戴态点击失效即此因）
+            Column()
+              .width(94).height(94)
+              .position({ x: 15, y: 8 })
+              .onClick((): void => { this.onAvatarTap(); })
           } else {
             this.avatarInner()
           }

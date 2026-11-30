@@ -33,15 +33,15 @@ const FILTERS = p => `<filter id="${p}b5" x="-60%" y="-60%" width="220%" height=
   + `<filter id="${p}b9" x="-90%" y="-90%" width="280%" height="280%"><feGaussianBlur stdDeviation="9"/></filter>`;
 const AV = p => `<radialGradient id="${p}av" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFD9E0"/><stop offset="1" stop-color="#F8899F"/></radialGradient>`;
 const GA = p => `<linearGradient id="${p}gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9BFF"/><stop offset="0.4" stop-color="#00C6FB"/><stop offset="0.75" stop-color="#2EE6D6"/><stop offset="1" stop-color="#8A7BFF"/></linearGradient>`;
-const FRONT_D = 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53';
-const BACK_D = 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53';
+const FRONT_D = 'M 63.95 -28.47 A 70 26 -24 0 1 -63.95 28.47';
+const BACK_D = 'M 63.95 -28.47 A 70 26 -24 0 0 -63.95 28.47';
 
 // 倾斜星轨全路径（θ 从 0 增到 360，起点 = 轨道最右点，前半程在前、后半程在后）
 function trackPathD() {
   const pts = [];
   for (let i = 0; i <= 72; i++) {
     const th = i * 5 * Math.PI / 180;
-    const lx = 80 * Math.cos(th), ly = 30 * Math.sin(th);
+    const lx = 70 * Math.cos(th), ly = 26 * Math.sin(th);
     const x = lx * 0.9135 - ly * (-0.4067);
     const y = lx * (-0.4067) + ly * 0.9135;
     pts.push(`${x.toFixed(2)} ${y.toFixed(2)}`);

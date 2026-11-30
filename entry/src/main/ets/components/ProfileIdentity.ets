@@ -1,5 +1,6 @@
 import { Avatar } from '../design/components/Avatar';
-import { OrbitalFrameLayer } from './OrbitalFrameLayer';
+import { OrbitalFrameLayer, startFrameWobble } from './OrbitalFrameLayer';
+import animator, { AnimatorResult } from '@ohos.animator';
 import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
@@ -16,6 +17,21 @@ export struct ProfileIdentity {
   @Prop deleted: boolean = false;
   @Prop badge: string = ''; // 资格凭据（如「创始成员」）：人工授予、客户端只读
   @Prop avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框）；用户自选、编辑页可换
+  @State wobbleAngle: number = 0; // 佩戴态整体摆动角（框+头像一起晃，单一驱动源）
+  private animWobble: AnimatorResult | undefined = undefined;
+
+  aboutToAppear(): void {
+    this.animWobble = startFrameWobble((v: number): void => {
+      this.wobbleAngle = v;
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.animWobble !== undefined) {
+      this.animWobble.cancel();
+      this.animWobble = undefined;
+    }
+  }
   @Prop onBackground: boolean = false;
 
   private genderLabel(): string {
@@ -63,15 +79,17 @@ export struct ProfileIdentity {
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
           if (this.avatarFrame === 'orbital' && this.badge.length > 0) {
-            // 创始成员动效头像框（佩戴态 avatarFrame='orbital'，badge 仅作资格凭据）：卫星沿斜轨公转，
-            // 背层垫头像下、前层盖头像上形成真实遮挡。框层 root 尺寸=Avatar 尺寸、与 Avatar 完全
-            // 同 position 值 → 必然同心（金环版同款定位方式，真机可靠）。
-            OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'back' })
-              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
-            Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
-              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
-            OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'front' })
-              .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
+            // 创始成员动效头像框（佩戴态）：组合容器统转 ±3°——框与头像一起晃（用户要求）。
+            // 背层垫头像下、前层盖头像上形成真实遮挡；容器尺寸=头像尺寸、原 Avatar 同 position。
+            Stack({ alignContent: Alignment.Center }) {
+              OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'back' })
+              Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
+              OrbitalFrameLayer({ avatarSize: this.onBackground ? 94 : 114, part: 'front' })
+            }
+            .width(this.onBackground ? 94 : 114)
+            .height(this.onBackground ? 94 : 114)
+            .rotate({ z: 1, angle: this.wobbleAngle })
+            .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })
           } else {
             Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
               .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })

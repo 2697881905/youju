@@ -42,8 +42,11 @@ const FILTERS = '<filter id="b5" x="-60%" y="-60%" width="220%" height="220%"><f
   + '<filter id="b6" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="6"/></filter>';
 const GA = '<linearGradient id="gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9BFF"/><stop offset="0.4" stop-color="#00C6FB"/><stop offset="0.75" stop-color="#2EE6D6"/><stop offset="1" stop-color="#8A7BFF"/></linearGradient>';
 const HEAD = `<svg xmlns="http://www.w3.org/2000/svg" width="660" height="660" viewBox="-110 -110 220 220"><defs>${GA}${FILTERS}</defs>`;
-const FRONT = 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53';
-const BACK = 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53';
+// 轨道椭圆 rx70 ry26（2026-11-30 用户要求收拢，原 80/30）；起点/终点 = 椭圆 θ=0/180 两端
+const ORBIT_RX = 70;
+const ORBIT_RY = 26;
+const FRONT = 'M 63.95 -28.47 A 70 26 -24 0 1 -63.95 28.47';
+const BACK = 'M 63.95 -28.47 A 70 26 -24 0 0 -63.95 28.47';
 
 // ---- 主环层（最底）----
 const ringParts = [];
