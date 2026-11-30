@@ -1967,6 +1967,7 @@ struct Index {
       bio: this.profileLoggedIn() ? (this.profileUser.bio ?? '') : '登录后查看与发布你的内容',
       userId: this.profileUser.id ?? 0,
       badge: this.profileUser.badge ?? '',
+      avatarFrame: this.profileUser.avatarFrame ?? '',
       isLoggedIn: this.profileLoggedIn(),
       followingCount: this.profileFollowingCount,
       followerCount: this.profileFollowerCount,

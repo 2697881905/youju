@@ -1,6 +1,7 @@
 import { image } from '@kit.ImageKit';
 import { resolveDisplayImageUrl } from '../services/api';
 import { Avatar } from '../design/components/Avatar';
+import { OrbitalBadge } from './OrbitalBadge';
 import { resolveSettingsIcon } from '../utils/settingsIcons';
 import { Pressable } from '../design/motion/Pressable';
 import { ColorTokens } from '../design/tokens/color';
@@ -29,8 +30,24 @@ export struct EditableProfilePreview {
   @Prop profileBackground: string = '';
   @Prop backgroundStatus: string = '';
   @Prop uploadingBackground: boolean = false;
+  @Prop badge: string = ''; // 头像框资格凭据（服务端授予、客户端只读）
+  @Prop avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框）
   onPickBackground: () => void = (): void => {};
   onPickAvatar: () => void = (): void => {};
+  onAvatarTap: () => void = (): void => {}; // 点头像 → 宿主拉起「更换头像框」半页面
+
+  // 头像内层：本地 PixelMap 预览优先（选图后未保存态），否则走 URL；点头像拉起换框半页面
+  @Builder
+  private avatarInner(): void {
+    if (this.avatarPreview) {
+      Image(this.avatarPreview)
+        .width(94).height(94).borderRadius(RadiusTokens.pill).objectFit(ImageFit.Cover).clip(true)
+        .onClick((): void => { this.onAvatarTap(); })
+    } else {
+      Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 94 })
+        .onClick((): void => { this.onAvatarTap(); })
+    }
+  }
 
   private genderText(): string {
     return this.selectedGender === '1' ? '男' : (this.selectedGender === '2' ? '女' : '保密');
@@ -64,11 +81,17 @@ export struct EditableProfilePreview {
               colors: [['#5CFF84B4', 0.0], ['#28FF9BC3', 0.48], [ColorTokens.glassClear, 1.0]],
             })
             .borderRadius(RadiusTokens.pill).clip(true).hitTestBehavior(HitTestMode.None)
-          if (this.avatarPreview) {
-            Image(this.avatarPreview)
-              .width(94).height(94).borderRadius(RadiusTokens.pill).objectFit(ImageFit.Cover).clip(true)
+          if (this.avatarFrame === 'orbital' && this.badge !== '') {
+            // 创始成员动效头像框（佩戴态）：头像经尾随闭包传入，框层 hitTest(None) 不挡头像点击。
+            // ⚠️ 尾随闭包组件后不能直接链式 .position（编译器解析断裂），包一层 Stack 承载定位。
+            Stack() {
+              OrbitalBadge({ avatarSize: 94 }) {
+                this.avatarInner()
+              }
+            }
+            .position({ x: -37.4, y: -44.4 })
           } else {
-            Avatar({ avatar: this.avatar, name: this.nickname, avatarSize: 94 })
+            this.avatarInner()
           }
         }
         .width(124).height(110)

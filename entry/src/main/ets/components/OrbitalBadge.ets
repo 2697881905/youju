@@ -1,18 +1,23 @@
 import animator, { AnimatorOptions, AnimatorResult } from '@ohos.animator';
-import { Avatar } from '../design/components/Avatar';
 
-// 创始成员动效头像框（A 轨道卫星环·生命档，2026-11-30 创始人选定）
+// 创始成员动效头像框（A 轨道卫星环·生命档，2026-11-30 创始人定稿）
 // 卫星沿倾斜椭圆星轨公转，穿越头像前后有真实遮挡——z 序分离：
-//   [主环] → [背段轨道] → [背景卫星] → 头像 → [前段轨道] → [呼吸辉光] → [前景卫星]
+//   [主环] → [背段轨道] → [背景卫星] → 头像层 → [前段轨道] → [呼吸辉光] → [前景卫星]
 // 每个卫星前后各一个 Image 拷贝，按 sinθ 交叉淡入淡出（过零点在轨道最宽处，远离头像脸）。
+// 头像内容由调用方经尾随闭包提供（URL Avatar / 本地 PixelMap 预览均可）——框与头像解耦，
+// 编辑资料卡的 PixelMap 预览无法走 @Prop 深拷贝（PixelMap 引用语义），插槽是唯一稳妥通路。
 // 动画在 aboutToAppear 创建即播放（真机实证：@ohos.animator 在 Tab 预构建的隐藏态下
 // 也能正常跑）；不用 onVisibleAreaChange 门控——本容器内切 Tab 时该事件不触发，
 // 曾导致「启动即 pause 且永不恢复」的冻结。App 退后台时系统自动停帧，常驻开销可忽略。
+@Builder
+function emptyAvatar(): void {
+  Column()
+}
+
 @Component
 export struct OrbitalBadge {
-  @Prop avatar: string = '';
-  @Prop name: string = '';
   @Prop avatarSize: number = 114;
+  @BuilderParam avatarContent: () => void = emptyAvatar;
   @State thetaBlue: number = 0;
   @State frontBlue: number = 1;
   @State thetaGold: number = 180;
@@ -132,7 +137,10 @@ export struct OrbitalBadge {
         .translate({ x: this.trackX(this.thetaGold), y: this.trackY(this.thetaGold) })
         .opacity(1 - this.frontGold)
         .hitTestBehavior(HitTestMode.None)
-      Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.avatarSize })
+      // 头像层：内容由调用方尾随闭包提供（遮挡分界在此层上下）
+      Stack() {
+        this.avatarContent()
+      }
       Image($r('app.media.frame_orbital_trackfront'))
         .width(this.boxSize())
         .height(this.boxSize())

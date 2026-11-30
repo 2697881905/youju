@@ -896,6 +896,8 @@ export interface UpdateMeBody {
   bio?: string;
   // null explicitly clears gender and represents "保密"; undefined means leave unchanged.
   gender?: number | null;
+  // 头像框佩戴：'orbital'=创始动效框（需徽标资格，服务端校验）；null=摘框；undefined=不更新
+  avatarFrame?: string | null;
 }
 
 export function updateMe(body: UpdateMeBody): Promise<User> {

@@ -21,6 +21,21 @@ import { SpaceTokens } from '../design/tokens/space';
 import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 import { TypeTokens } from '../design/tokens/type';
 import { EditableProfilePreview } from '../components/EditableProfilePreview';
+import { FrameSheetParams, FrameSheetView } from '../components/FrameSheetView';
+import { ComponentContent } from '@kit.ArkUI';
+
+// ComponentContent 要求 wrapBuilder 包全局 @Builder（视图本体在 FrameSheetView）
+@Builder
+function renderFrameSheetWrapper($$: FrameSheetParams): void {
+  FrameSheetView({
+    avatar: $$.avatar,
+    nickname: $$.nickname,
+    badge: $$.badge,
+    avatarFrame: $$.avatarFrame,
+    onClose: $$.onClose,
+    onSaved: $$.onSaved,
+  })
+}
 
 @Entry
 @Component
@@ -54,6 +69,9 @@ export struct EditProfilePage {
   @State followingCount: number = 0;
   @State followerCount: number = 0;
   @State totalLikes: number = 0;
+  @State badge: string = ''; // 头像框资格凭据（syncFromServer 拉取）
+  @State avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框；''=无框）
+  private frameSheetContent: ComponentContent<FrameSheetParams> | null = null; // 命令式半页面（声明式 bindSheet 在本页实测不弹）
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   private entranceTimer: number = 0;
   private saveReturnTimer: number = 0;
@@ -88,6 +106,8 @@ export struct EditProfilePage {
       this.avatar = u.avatar ?? '';
       this.profileBackground = u.profileBackground ?? '';
       this.profileId = u.id ?? 0;
+      this.badge = u.badge ?? '';
+      this.avatarFrame = u.avatarFrame ?? '';
     }
     this.captureTextBaseline();
     // 旧安装包本地从未存过 bio/gender，打开时从后端补全，避免再次手动重填
@@ -161,6 +181,8 @@ export struct EditProfilePage {
       this.followingCount = p.followingCount;
       this.followerCount = p.followerCount;
       this.totalLikes = p.totalLikes;
+      this.badge = p.badge ?? '';
+      this.avatarFrame = p.avatarFrame ?? '';
       // 同步回本地 session，避免下次再走网络
       const cur: User | null = getCurrentUser();
       if (cur) {
@@ -172,6 +194,8 @@ export struct EditProfilePage {
           bio: this.bio,
           gender: p.gender ?? undefined,
           isAdmin: cur.isAdmin,
+          badge: p.badge ?? undefined,
+          avatarFrame: p.avatarFrame ?? undefined,
         };
         setSession(getToken(), next);
       }
@@ -322,6 +346,8 @@ export struct EditProfilePage {
         gender: this.selectedGender === '0' ? undefined : (updated.gender ?? cur?.gender),
         bio: updated.bio ?? this.bio,
         isAdmin: updated.isAdmin ?? cur?.isAdmin,
+        badge: updated.badge ?? cur?.badge,
+        avatarFrame: updated.avatarFrame ?? cur?.avatarFrame,
       };
       const token: string = (AppStorage.get<string>('authToken') ?? '') as string;
       setSession(token, merged);
@@ -388,7 +414,52 @@ export struct EditProfilePage {
       .margin({ right: SpaceTokens.sm })
   }
 
-  build() {
+  // ===== 更换头像框半页面（命令式 openBindSheet）：佩戴态存服务端 avatarFrame，badge 仅作资格 =====
+  // 声明式 bindSheet 挂本页（@Entry + HdsNavigation 场景）实测不弹（onAppear 不触发，
+  // 换挂内层 Column / HdsNavigation 根 / 内置 Stack 根均无效），故走 ComponentContent 命令式。
+
+  private openFrameSheet(): void {
+    const params = new FrameSheetParams();
+    params.avatar = this.avatar;
+    params.nickname = this.nickname;
+    params.badge = this.badge;
+    params.avatarFrame = this.avatarFrame;
+    params.onClose = (): void => { this.closeFrameSheet(); };
+    params.onSaved = (frame: string): void => {
+      this.avatarFrame = frame;
+      const cur: User | null = getCurrentUser();
+      if (cur) {
+        const next: User = {
+          id: cur.id,
+          nickname: cur.nickname,
+          avatar: cur.avatar,
+          profileBackground: cur.profileBackground,
+          gender: cur.gender,
+          bio: cur.bio,
+          badge: cur.badge,
+          avatarFrame: frame === '' ? undefined : frame,
+          followTags: cur.followTags,
+          isAdmin: cur.isAdmin,
+        };
+        setSession(getToken(), next);
+      }
+    };
+    this.frameSheetContent = new ComponentContent(this.getUIContext(), wrapBuilder(renderFrameSheetWrapper), params);
+    this.getUIContext().openBindSheet(this.frameSheetContent, {
+      height: 430,
+      showClose: true,
+    });
+  }
+
+  private closeFrameSheet(): void {
+    if (this.frameSheetContent !== null) {
+      this.getUIContext().closeBindSheet(this.frameSheetContent);
+      this.frameSheetContent = null;
+    }
+  }
+
+    build() {
+    Stack() {
     HdsNavigation() {
       Column() {
         Scroll(this.pageScroller) {
@@ -411,8 +482,11 @@ export struct EditProfilePage {
               profileBackgroundPreview: $profileBackgroundPreview,
               backgroundStatus: this.backgroundStatus,
               uploadingBackground: this.uploadingProfileBackground,
+              badge: this.badge,
+              avatarFrame: this.avatarFrame,
               onPickBackground: (): void => { this.onPickProfileBackground(); },
               onPickAvatar: (): void => { this.onPickAvatar(); },
+              onAvatarTap: (): void => { this.openFrameSheet(); },
             })
             .scale({ x: this.uploadingProfileBackground ? MotionTokens.enterScale : 1, y: this.uploadingProfileBackground ? MotionTokens.enterScale : 1 })
             .animation({ duration: MotionTokens.control, curve: MotionCurves.standard });
@@ -511,5 +585,8 @@ export struct EditProfilePage {
     .height('100%')
     .backgroundColor($r('app.color.bg_primary'))
     .transition(buildPageTransition())
+    }
+    .width('100%')
+    .height('100%')
   }
 }

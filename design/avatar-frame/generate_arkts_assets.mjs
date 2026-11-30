@@ -100,6 +100,106 @@ const jobs = [
   { name: 'frame_orbital_sat_blue', svg: satSvg('sb', '#7FB5F5', '#2E62D8', '#7FB5F5'), size: 160 },
   { name: 'frame_orbital_sat_gold', svg: satSvg('sg', '#F2CE72', '#D9A93C', '#F2CE72'), size: 160 },
 ];
+
+// ---- 款式缩略图（更换头像框半页面卡片）：orbital/traces/stardust 三款，中性「据」字头像占位 ----
+const AVN = '<radialGradient id="avn" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#3E8BFF"/><stop offset="1" stop-color="#0A62D8"/></radialGradient>'
+  + '<radialGradient id="tb" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#7FB5F5"/><stop offset="1" stop-color="#2E62D8"/></radialGradient>'
+  + '<filter id="b5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>'
+  + '<filter id="b9" x="-90%" y="-90%" width="280%" height="280%"><feGaussianBlur stdDeviation="9"/></filter>';
+const GA2 = '<linearGradient id="gA2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9BFF"/><stop offset="0.4" stop-color="#00C6FB"/><stop offset="0.75" stop-color="#2EE6D6"/><stop offset="1" stop-color="#8A7BFF"/></linearGradient>';
+const HEAD2 = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="-110 -110 220 220"><defs>${AVN}${GA2}${FILTERS}</defs>`;
+const avatarNeutral = tag('circle', { r: 52, fill: 'url(#avn)' })
+  + `<text x="0" y="2" text-anchor="middle" dominant-baseline="central" font-family="STSongti-SC, Songti SC, serif" font-size="46" font-weight="700" fill="#FFFFFF">据</text>`;
+
+// orbital 缩略：贴合主环 + 斜轨 + 双卫星静态
+function thumbOrbital() {
+  const el = [];
+  el.push(tag('circle', { r: RING_R, fill: 'none', stroke: 'url(#gA2)', 'stroke-width': 12, filter: 'url(#b5)', opacity: 0.28 }));
+  let core = '';
+  for (let i = 0; i < 110; i++) {
+    const a0 = i / 110 * 360, a1 = (i + 1) / 110 * 360;
+    const q0 = polar(RING_R, a0), q1 = polar(RING_R, a1);
+    core += tag('path', { d: `M ${q0[0].toFixed(1)} ${q0[1].toFixed(1)} A ${RING_R} ${RING_R} 0 0 1 ${q1[0].toFixed(1)} ${q1[1].toFixed(1)}`, fill: 'none', stroke: rgb(sample(STOPS, (i + 0.5) / 110)), 'stroke-width': 7 });
+  }
+  el.push(core);
+  el.push(tag('circle', { r: RING_R - 3.7, fill: 'none', stroke: '#062E6E', 'stroke-width': 0.7, opacity: 0.28 }));
+  el.push(tag('circle', { r: RING_R + 3.7, fill: 'none', stroke: '#9FBFFF', 'stroke-width': 0.7, opacity: 0.3 }));
+  const h0 = polar(RING_R, -12), h1 = polar(RING_R, -96), h2 = polar(RING_R, 28), h3 = polar(RING_R, 118);
+  el.push(tag('path', { d: `M ${h0[0].toFixed(1)} ${h0[1].toFixed(1)} A ${RING_R} ${RING_R} 0 0 0 ${h1[0].toFixed(1)} ${h1[1].toFixed(1)}`, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.6, opacity: 0.5, 'stroke-linecap': 'round' }));
+  el.push(tag('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 0 -73.08 32.53', fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.6, opacity: 0.55 }));
+  el.push(avatarNeutral);
+  el.push(tag('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53', fill: 'none', stroke: '#8FB6F8', 'stroke-width': 1.8, opacity: 0.85 }));
+  el.push(tag('path', { d: 'M 73.08 -32.53 A 80 30 -24 0 1 -73.08 32.53', fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: 0.5, 'stroke-dasharray': '1.5 9' }));
+  el.push(tag('circle', { r: RING_R, fill: 'none', stroke: 'url(#gA2)', 'stroke-width': 15, filter: 'url(#b9)', opacity: 0.4 }));
+  const s0 = [73.08 * Math.cos(Math.PI / 3) + 12.2 * Math.sin(Math.PI / 3), -32.54 * Math.cos(Math.PI / 3) + 27.4 * Math.sin(Math.PI / 3)];
+  el.push(tag('g', { transform: `translate(${s0[0].toFixed(1)} ${s0[1].toFixed(1)})` },
+    tag('circle', { r: 20, fill: '#7FB5F5', opacity: 0.32, filter: 'url(#b9)' })
+    + tag('circle', { r: 7.5, fill: 'url(#tb)' })
+    + tag('circle', { cx: -2.3, cy: -2.3, r: 2.2, fill: '#FFFFFF', opacity: 0.9 })));
+  return `${HEAD2}${el.join('')}</svg>\n`;
+}
+
+// traces 缩略（B 三环足迹）：三段渐变弧 + 轨迹暗环 + 端点珠
+function thumbTraces() {
+  const ARCS = [
+    { r: 84, len: 0.92, start: -108, c0: '#6E9BFF', c1: '#2EE6D6', cap: '#7FB5F5' },
+    { r: 73, len: 0.68, start: -62, c0: '#8A7BFF', c1: '#FF6E8A', cap: '#C9B6FF' },
+    { r: 62, len: 0.46, start: -28, c0: '#F0A32F', c1: '#FF5E8A', cap: '#FFD27F' },
+  ];
+  const defs = [];
+  ARCS.forEach((a, i) => {
+    defs.push(`<linearGradient id="tg${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a.c0}"/><stop offset="1" stop-color="${a.c1}"/></linearGradient>`);
+    defs.push(`<radialGradient id="tc${i}" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="${a.cap}"/><stop offset="1" stop-color="${a.c0}"/></radialGradient>`);
+  });
+  const el = [];
+  ARCS.forEach(a => el.push(tag('circle', { r: a.r, fill: 'none', stroke: a.c0, 'stroke-width': 8, opacity: 0.1 })));
+  el.push(avatarNeutral);
+  ARCS.forEach((a, i) => {
+    const start = a.start, end = start + 360 * a.len;
+    const P0 = polar(a.r, start), P1 = polar(a.r, end);
+    const laf = a.len > 0.5 ? 1 : 0;
+    const d = `M ${P0[0].toFixed(1)} ${P0[1].toFixed(1)} A ${a.r} ${a.r} 0 ${laf} 1 ${P1[0].toFixed(1)} ${P1[1].toFixed(1)}`;
+    el.push(tag('path', { d, fill: 'none', stroke: a.c0, 'stroke-width': 20, filter: 'url(#b9)', opacity: 0.3, 'stroke-linecap': 'round' }));
+    el.push(tag('path', { d, fill: 'none', stroke: a.c0, 'stroke-width': 11, filter: 'url(#b5)', opacity: 0.42, 'stroke-linecap': 'round' }));
+    el.push(tag('path', { d, fill: 'none', stroke: `url(#tg${i})`, 'stroke-width': 8, 'stroke-linecap': 'round' }));
+    el.push(tag('circle', { cx: P1[0].toFixed(1), cy: P1[1].toFixed(1), r: 13, fill: a.cap, opacity: 0.3, filter: 'url(#b9)' }));
+    el.push(tag('circle', { cx: P1[0].toFixed(1), cy: P1[1].toFixed(1), r: 5, fill: `url(#tc${i})` }));
+    el.push(tag('circle', { cx: (P1[0] - 1.5).toFixed(1), cy: (P1[1] - 1.5).toFixed(1), r: 1.4, fill: '#FFFFFF', opacity: 0.9 }));
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="-110 -110 220 220"><defs>${AVN}${FILTERS}${defs.join('')}</defs>${el.join('')}</svg>\n`;
+}
+
+// stardust 缩略（C 粒子星尘）：粒子环 + 三珠 + 星云衬底
+function thumbStardust() {
+  const el = [];
+  el.push(tag('ellipse', { cx: 0, cy: -28, rx: 56, ry: 24, fill: '#4C8DF0', opacity: 0.13, filter: 'url(#b9)' }));
+  el.push(tag('ellipse', { cx: -36, cy: 24, rx: 46, ry: 22, fill: '#7B5CE0', opacity: 0.11, filter: 'url(#b9)' }));
+  el.push(tag('ellipse', { cx: 32, cy: 30, rx: 48, ry: 20, fill: '#2EC8D6', opacity: 0.1, filter: 'url(#b9)' }));
+  el.push(avatarNeutral);
+  for (let i = 0; i < 84; i++) {
+    const th = (i * 137.5) % 360;
+    const rad0 = th * Math.PI / 180;
+    const bottomPull = Math.pow(Math.max(0, Math.sin(rad0)), 2) * 6;
+    const r = 60 + ((i * 31) % 100) / 100 * 13 + bottomPull;
+    const rad = Math.pow(Math.abs(Math.sin(rad0)), 1.4);
+    const size = 0.7 + ((i * 17) % 100) / 100 * 1.6 * (0.5 + rad);
+    el.push(tag('circle', { cx: (r * Math.cos(rad0)).toFixed(1), cy: (r * Math.sin(rad0) * 0.97).toFixed(1), r: size.toFixed(2), fill: rgb(sample(STOPS, th / 360)), opacity: (0.45 + rad * 0.5).toFixed(2) }));
+  }
+  const BALLS = [[-90, 63, 5.5, '#7FB5F5', '#2E62D8'], [20, 63.8, 4.8, '#C86DD7', '#8E3BC8'], [153, 65.4, 4.4, '#F2CE72', '#D9A93C']];
+  BALLS.forEach(([th, dist, r, c1, c2]) => {
+    const x = dist * Math.cos(th * Math.PI / 180), y = dist * Math.sin(th * Math.PI / 180);
+    el.push(tag('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: (r * 2.8).toFixed(1), fill: c1, opacity: 0.32, filter: 'url(#b9)' }));
+    el.push(tag('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r, fill: c1 }));
+    el.push(tag('circle', { cx: (x - r * 0.3).toFixed(1), cy: (y - r * 0.3).toFixed(1), r: (r * 0.3).toFixed(2), fill: '#FFFFFF', opacity: 0.9 }));
+  });
+  return `${HEAD2}${el.join('')}</svg>\n`;
+}
+
+jobs.push(
+  { name: 'frame_thumb_orbital', svg: thumbOrbital(), size: 360 },
+  { name: 'frame_thumb_traces', svg: thumbTraces(), size: 360 },
+  { name: 'frame_thumb_stardust', svg: thumbStardust(), size: 360 },
+);
 // 清掉旧版单一 base 资产（已拆分废弃）
 try { rmSync(join(MEDIA, 'frame_orbital_base.png')); console.log('已移除旧 frame_orbital_base.png'); } catch { /* 不存在则跳过 */ }
 for (const j of jobs) {

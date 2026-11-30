@@ -14,7 +14,8 @@ export struct ProfileIdentity {
   @Prop bio: string = '';
   @Prop userId: number = 0;
   @Prop deleted: boolean = false;
-  @Prop badge: string = ''; // 荣誉标识（如「创始成员」）：非空时渲染动效头像框（斜轨双卫星），字符串本身不展示
+  @Prop badge: string = ''; // 资格凭据（如「创始成员」）：人工授予、客户端只读
+  @Prop avatarFrame: string = ''; // 当前佩戴的头像框（'orbital'=创始动效框）；用户自选、编辑页可换
   @Prop onBackground: boolean = false;
 
   private genderLabel(): string {
@@ -61,16 +62,17 @@ export struct ProfileIdentity {
             .borderRadius(RadiusTokens.pill)
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
-          if (this.badge.length > 0) {
-            // 创始成员动效头像框（A 轨道卫星环·生命档）：卫星沿斜轨公转 + 前后遮挡 + 辉光呼吸 + 整体摆动。
-            // 头像由 OrbitalBadge 内部渲染（背层卫星画在头像下、前层画在头像上才能形成真实遮挡）。
-            // 定位对齐原 Avatar 中心：regular (69,73) / onBackground (57,59)，盒 220 设计单位。
-            OrbitalBadge({
-              avatar: this.avatar,
-              name: this.name,
-              avatarSize: this.onBackground ? 94 : 114
-            })
-              .position({ x: this.onBackground ? -42.4 : -51.6, y: this.onBackground ? -40.4 : -47.6 })
+          if (this.avatarFrame === 'orbital' && this.badge.length > 0) {
+            // 创始成员动效头像框（佩戴态 avatarFrame='orbital'，badge 仅作资格凭据）：卫星沿斜轨公转
+            // + 前后遮挡 + 辉光呼吸 + 整体摆动。头像经尾随闭包传入（背层卫星画在头像下、前层画在头像上
+            // 才能形成真实遮挡）。定位对齐原 Avatar 中心：regular (69,73) / onBackground (57,59)，盒 220 设计单位。
+            // ⚠️ 尾随闭包组件后不能直接链式 .position（编译器解析断裂），包一层 Stack 承载定位。
+            Stack() {
+              OrbitalBadge({ avatarSize: this.onBackground ? 94 : 114 }) {
+                Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
+              }
+            }
+            .position({ x: this.onBackground ? -42.4 : -51.6, y: this.onBackground ? -40.4 : -47.6 })
           } else {
             Avatar({ avatar: this.avatar, name: this.name, avatarSize: this.onBackground ? 94 : 114 })
               .position({ x: this.onBackground ? 10 : 12, y: this.onBackground ? 12 : 16 })

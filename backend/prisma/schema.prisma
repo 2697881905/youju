@@ -25,7 +25,8 @@ model User {
   profileBackground String? @db.LongText // 个人主页背景图 URL
   gender     Int?     @default(1) // 1-男 2-女
   bio        String?  @db.VarChar(120) // 个人简介（PRD P0-4）
-  badge      String?  @db.VarChar(32) // 人工授予的荣誉徽标（如「创始成员」）；仅经 SQL/脚本授予，客户端只读展示
+  badge      String?  @db.VarChar(32) // 人工授予的荣誉徽标（如「创始成员」）；仅经 SQL/脚本授予，是头像框的资格凭据，客户端只读
+  avatarFrame String? @db.VarChar(32) // 用户当前佩戴的头像框（'orbital'=创始动效框）；用户经 PUT /me 自选，资格校验见 auth 路由
   followTags Json?
   status     Int      @default(1) // 1-正常 0-封禁
   createdAt  DateTime @default(now())

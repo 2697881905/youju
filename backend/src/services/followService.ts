@@ -109,6 +109,7 @@ export async function getUserProfile(viewerId: number, rawTargetId: string) {
       bio: null,
       gender: null,
       badge: null, // 已注销匿名化：徽标一并清空
+      avatarFrame: null, // 已注销匿名化：佩戴框一并清空
       postCount,
       followingCount,
       followerCount,
@@ -128,6 +129,7 @@ export async function getUserProfile(viewerId: number, rawTargetId: string) {
     bio: user.bio,
     gender: user.gender,
     badge: user.badge,
+    avatarFrame: user.avatarFrame,
     postCount,
     followingCount,
     followerCount,

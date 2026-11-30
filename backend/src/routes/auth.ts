@@ -63,6 +63,7 @@ router.get('/me', auth, asyncHandler(async (req: AuthRequest, res: Response) => 
       bio: true,
       gender: true,
       badge: true,
+      avatarFrame: true,
       privacyPolicyVersion: true,
       privacyAgreedAt: true,
     },
@@ -90,10 +91,10 @@ router.patch('/privacy-consent', auth, asyncHandler(async (req: AuthRequest, res
   return ok(res, { success: true });
 }));
 
-// 更新个人信息（昵称/头像/主页背景/简介/性别；仅传入字段更新，性别可设 null/保密）
+// 更新个人信息（昵称/头像/主页背景/简介/性别/头像框佩戴；仅传入字段更新，性别可设 null/保密）
 // PUT /v1/auth/me  |  PUT /v1/users/me
 router.put('/me', auth, asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { nickname, avatar, profileBackground, bio, gender } = req.body ?? {};
+  const { nickname, avatar, profileBackground, bio, gender, avatarFrame } = req.body ?? {};
   // 资料媒体走本系统上传体系（EditProfile 上传后回填 cos:// 或 /uploads/ 引用）；
   // 头像/背景会被其他用户客户端自动加载，任意外链 = 跟踪打点，拒绝。
   // （登录态的华为头像由服务端从华为接口回填，不经此处，不受影响。）
@@ -104,7 +105,25 @@ router.put('/me', auth, asyncHandler(async (req: AuthRequest, res: Response) => 
     (profileBackground as string) !== '' && !normalizeMediaRefInput(profileBackground).ok) {
     return fail(res, CODE.BAD_REQUEST, '背景图引用无效');
   }
-  const user = await updateProfile(req.userId!, nickname, avatar, profileBackground, bio, gender);
+  // 头像框佩戴校验：'orbital' 需持有徽标资格（badge 非空，前 1000 名赠送）；null/'' = 摘框；其余值拒绝
+  let frameValue: string | null | undefined;
+  if (avatarFrame !== undefined) {
+    if (avatarFrame === null || avatarFrame === '') {
+      frameValue = null;
+    } else if (avatarFrame === 'orbital') {
+      const holder = await prisma.user.findUnique({
+        where: { id: req.userId! },
+        select: { badge: true },
+      });
+      if (!holder || !holder.badge) {
+        return fail(res, CODE.BAD_REQUEST, '暂无该头像框资格');
+      }
+      frameValue = 'orbital';
+    } else {
+      return fail(res, CODE.BAD_REQUEST, '无效的头像框');
+    }
+  }
+  const user = await updateProfile(req.userId!, nickname, avatar, profileBackground, bio, gender, frameValue);
   return ok(res, user);
 }));
 

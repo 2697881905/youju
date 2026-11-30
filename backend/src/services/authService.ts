@@ -72,7 +72,8 @@ function signToken(userId: number): string {
   } as jwt.SignOptions);
 }
 
-// 更新个人信息（昵称/头像/主页背景/简介/性别）；仅传入的字段才更新。
+// 更新个人信息（昵称/头像/主页背景/简介/性别/头像框佩戴）；仅传入的字段才更新。
+// avatarFrame 由 auth 路由做资格校验后传入（undefined = 不更新，null = 摘框）。
 export async function updateProfile(
   userId: number,
   nickname?: string,
@@ -80,6 +81,7 @@ export async function updateProfile(
   profileBackground?: string,
   bio?: string,
   gender?: number | null,
+  avatarFrame?: string | null,
 ) {
   const user = await prisma.$transaction(async (tx) => {
     const previous = await tx.user.findUnique({
@@ -94,6 +96,7 @@ export async function updateProfile(
         ...(profileBackground !== undefined ? { profileBackground } : {}),
         ...(bio !== undefined ? { bio } : {}),
         ...(gender !== undefined ? { gender } : {}),
+        ...(avatarFrame !== undefined ? { avatarFrame } : {}),
       },
     });
     const obsolete: Array<string | null | undefined> = [];

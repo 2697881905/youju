@@ -773,6 +773,7 @@ export struct UserProfileView {
         userId: this.profile.id,
         deleted: this.profile.deleted === true,
         badge: this.profile.badge ?? '',
+        avatarFrame: this.profile.avatarFrame ?? '',
         onBackground: onBackground,
       })
 
