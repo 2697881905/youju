@@ -263,8 +263,8 @@ ${col('B 三环足迹', frameB('b0', false), frameB('b1', true), listB)}
 ${col('C 粒子星尘', frameC('c0', false), frameC('c1', true), listC)}
 </div>
 <div class="note">
-<b>实现路线（App 端）</b>：分层 PNG 资产（主环 / 背轨 / 前轨 / 辉光 / 卫星）+ @ohos.animator 驱动轨道角与透明度；遮挡靠 z 序（背层卫星在头像下、前层卫星在头像上）+ 按 sinθ 交叉淡入淡出。<br>
-<b>性能护栏</b>：页面不可见即暂停（onVisibleAreaChange → animator.pause），回前台 resume；系统「减弱动态效果」时退化为静态。<br>
+<b>实现路线（App 端）</b>：分层 PNG 资产（主环 / 背轨 / 前轨 / 辉光 / 卫星）+ @ohos.animator 驱动轨道角与透明度；遮挡靠 z 序（背层卫星在头像下、前层卫星在头像上）+ 按 sinθ 交叉淡入淡出；动画在 aboutToAppear 创建即播放（真机实证隐藏态创建也能跑，onVisibleAreaChange 在 Tab 容器内不可靠已弃用）。<br>
+<b>性能护栏</b>：动画常驻运行（4 个微型属性动画，开销可忽略），App 退后台系统自动停帧；如需严格省电可后续接 Tab active 信号门控。<br>
 <b>生命档</b>：整体速度 ×1.6——蓝星 8.75s/圈、金星 16.25s/圈、摆动 ±3°/3.2s、辉光呼吸 2.9s。
 </div>
 </div>

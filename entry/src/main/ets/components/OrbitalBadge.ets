@@ -5,8 +5,9 @@ import { Avatar } from '../design/components/Avatar';
 // 卫星沿倾斜椭圆星轨公转，穿越头像前后有真实遮挡——z 序分离：
 //   [主环] → [背段轨道] → [背景卫星] → 头像 → [前段轨道] → [呼吸辉光] → [前景卫星]
 // 每个卫星前后各一个 Image 拷贝，按 sinθ 交叉淡入淡出（过零点在轨道最宽处，远离头像脸）。
-// 全部为位移/透明度/旋转属性动画，@ohos.animator 驱动；页面不可见即 pause 省电。
-// 资产由 design/avatar-frame/generate_arkts_assets.mjs 生成（改参数重跑即可）。
+// 动画在 aboutToAppear 创建即播放（真机实证：@ohos.animator 在 Tab 预构建的隐藏态下
+// 也能正常跑）；不用 onVisibleAreaChange 门控——本容器内切 Tab 时该事件不触发，
+// 曾导致「启动即 pause 且永不恢复」的冻结。App 退后台时系统自动停帧，常驻开销可忽略。
 @Component
 export struct OrbitalBadge {
   @Prop avatar: string = '';
@@ -52,73 +53,40 @@ export struct OrbitalBadge {
     return Math.max(0, Math.min(1, s));
   }
 
+  private createAnim(duration: number, easing: string, alternate: boolean, begin: number,
+    end: number, onTick: (v: number) => void): AnimatorResult {
+    const anim: AnimatorResult = animator.create({
+      duration: duration,
+      easing: easing,
+      iterations: -1,
+      direction: alternate ? 'alternate' : 'normal',
+      delay: 0,
+      fill: 'none',
+      begin: begin,
+      end: end
+    } as AnimatorOptions);
+    anim.onframe = (value: number): void => {
+      onTick(value);
+    };
+    anim.play();
+    return anim;
+  }
+
   aboutToAppear(): void {
-    this.animBlue = animator.create({
-      duration: 8750,
-      easing: 'linear',
-      iterations: -1,
-      direction: 'normal',
-      delay: 0,
-      fill: 'none',
-      begin: 0,
-      end: 360
+    this.animBlue = this.createAnim(8750, 'linear', false, 0, 360, (v: number) => {
+      this.thetaBlue = v;
+      this.frontBlue = this.frontFactor(v);
     });
-    if (this.animBlue !== undefined) {
-      this.animBlue.onframe = (value: number) => {
-        this.thetaBlue = value;
-        this.frontBlue = this.frontFactor(value);
-      };
-      this.animBlue.play();
-    }
-    this.animGold = animator.create({
-      duration: 16250,
-      easing: 'linear',
-      iterations: -1,
-      direction: 'normal',
-      delay: 0,
-      fill: 'none',
-      begin: 180,
-      end: 540
+    this.animGold = this.createAnim(16250, 'linear', false, 180, 540, (v: number) => {
+      this.thetaGold = v;
+      this.frontGold = this.frontFactor(v);
     });
-    if (this.animGold !== undefined) {
-      this.animGold.onframe = (value: number) => {
-        this.thetaGold = value;
-        this.frontGold = this.frontFactor(value);
-      };
-      this.animGold.play();
-    }
-    this.animHalo = animator.create({
-      duration: 1440,
-      easing: 'ease-in-out',
-      iterations: -1,
-      direction: 'alternate',
-      delay: 0,
-      fill: 'none',
-      begin: 0.4,
-      end: 1
+    this.animHalo = this.createAnim(1440, 'ease-in-out', true, 0.4, 1, (v: number) => {
+      this.haloOpacity = v;
     });
-    if (this.animHalo !== undefined) {
-      this.animHalo.onframe = (value: number) => {
-        this.haloOpacity = value;
-      };
-      this.animHalo.play();
-    }
-    this.animWobble = animator.create({
-      duration: 1600,
-      easing: 'ease-in-out',
-      iterations: -1,
-      direction: 'alternate',
-      delay: 0,
-      fill: 'none',
-      begin: -3,
-      end: 3
+    this.animWobble = this.createAnim(1600, 'ease-in-out', true, -3, 3, (v: number) => {
+      this.wobbleAngle = v;
     });
-    if (this.animWobble !== undefined) {
-      this.animWobble.onframe = (value: number) => {
-        this.wobbleAngle = value;
-      };
-      this.animWobble.play();
-    }
   }
 
   aboutToDisappear(): void {
@@ -137,37 +105,6 @@ export struct OrbitalBadge {
     if (this.animWobble !== undefined) {
       this.animWobble.cancel();
       this.animWobble = undefined;
-    }
-  }
-
-  private pauseAll(): void {
-    if (this.animBlue !== undefined) {
-      this.animBlue.pause();
-    }
-    if (this.animGold !== undefined) {
-      this.animGold.pause();
-    }
-    if (this.animHalo !== undefined) {
-      this.animHalo.pause();
-    }
-    if (this.animWobble !== undefined) {
-      this.animWobble.pause();
-    }
-  }
-
-  private resumeAll(): void {
-    // SDK 无 resume()；play() 保留播放状态继续（paused 后从原进度恢复）
-    if (this.animBlue !== undefined) {
-      this.animBlue.play();
-    }
-    if (this.animGold !== undefined) {
-      this.animGold.play();
-    }
-    if (this.animHalo !== undefined) {
-      this.animHalo.play();
-    }
-    if (this.animWobble !== undefined) {
-      this.animWobble.play();
     }
   }
 
@@ -224,12 +161,5 @@ export struct OrbitalBadge {
     .height(this.boxSize())
     .rotate({ z: 1, angle: this.wobbleAngle })
     .hitTestBehavior(HitTestMode.None)
-    .onVisibleAreaChange([0, 1], (isExpanding: boolean, currentRatio: number) => {
-      if (isExpanding) {
-        this.resumeAll();
-      } else {
-        this.pauseAll();
-      }
-    })
   }
 }
