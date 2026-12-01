@@ -22,6 +22,7 @@ import { resolveTextPosterStyle } from '../utils/poster/posterTokens';
 import { FeedZone } from '../utils/feedZones';
 import { zoneOfGenre } from '../utils/publishZones';
 import { StructuredReviewSheet } from '../components/StructuredReviewSheet';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 @Entry
 @Component
@@ -218,6 +219,7 @@ struct PublishPreviewPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.publishPreviewTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

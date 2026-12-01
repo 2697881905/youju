@@ -38,6 +38,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { ImmersiveSegmentBar } from '../design/components/ImmersiveSegmentBar';
 import type { SegmentedItem } from '../design/components/SegmentedControl';
 import { isSystemMaterialActive } from '../utils/immersiveMaterial';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 const DOMAIN: number = 0x0000;
 const PROTO_TAG: string = 'ProfileBarProto';
@@ -350,6 +351,7 @@ struct ProfileBarProtoPage {
     .scrollBar(BarState.Off)
     .align(Alignment.TopStart)
     .clip(false)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
   }
 
   build() {
@@ -358,6 +360,7 @@ struct ProfileBarProtoPage {
         this.cardList()
       }
       .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
       .titleBar(this.protoTitleBarOptions())
       .bindToScrollable([this.scroller])
       .width('100%')

@@ -15,6 +15,7 @@ import {
 } from '../design/components/HdsGlassBackSurface';
 import { EmptyState } from '../design/components/EmptyState';
 import { getUserId } from '../utils/auth';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 interface PrefRow {
   key: string;
@@ -175,6 +176,7 @@ export struct NotificationSettingsPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.notificationSettingsTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

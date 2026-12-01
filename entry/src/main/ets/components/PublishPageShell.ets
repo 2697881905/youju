@@ -37,8 +37,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
-import { requestSystemBarRefresh } from '../utils/systemBar';
-import { isDarkMode } from '../utils/theme';
+import { requestSystemBarRefresh, fixedThemeBarStyle } from '../utils/systemBar';
 import { GlassTitleRow } from '../design/components/HdsGlassBackSurface';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType } from '@kit.UIDesignKit';
 import { LengthMetrics, SymbolGlyphModifier, window } from '@kit.ArkUI';
@@ -127,8 +126,9 @@ export struct PublishPageShell {
 
   // 系统栏固定主题色（用户拍板 2026-12-01）：发布编辑页放弃内容驱动自适应；
   // HDS 两态同值，滚动切换时不再按系统深浅把图标冲白。
+  // 2026-12-01 收编进 utils/systemBar.fixedThemeBarStyle（全站唯一出处，云测 UX②修复杂化推广）。
   private fixedSystemBarStyle(): window.SystemBarStyle {
-    return { statusBarContentColor: isDarkMode() ? '#FFFFFFFF' : '#FF000000' };
+    return fixedThemeBarStyle();
   }
 
   private titleBarOptions(): HdsNavigationTitleBarOptions {

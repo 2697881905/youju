@@ -17,6 +17,7 @@ import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { getUserId } from '../utils/auth';
 import { bumpNavReturnSignal } from '../utils/navReturnSignal';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 @Entry
 @Component
@@ -280,6 +281,7 @@ export struct BookmarkFolderPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.folderTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

@@ -26,6 +26,7 @@ import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 import type {
   HdsNavigationTitleBarOptions,
   HdsNavigationMenuItemOptions,
@@ -356,6 +357,7 @@ struct SearchResultPage {
       .alignItems(HorizontalAlign.Start)
     }
     .mode(NavigationMode.Stack)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.resultsTitleBarOptions())
     .titleMode(HdsNavigationTitleMode.MINI)
     // 渐变模糊的滚动源：没有它，栏后拿不到内容可采样，材质在纯白画布上只差 2~3 级看不出

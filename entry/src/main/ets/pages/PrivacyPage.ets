@@ -4,6 +4,7 @@ import { buildPageTransition } from '../utils/styles';
 import { SpaceTokens } from '../design/tokens/space';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 import {
   buildPageTitleBarOptions,
   GlassTitleRow,
@@ -129,6 +130,7 @@ export struct PrivacyPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.privacyTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

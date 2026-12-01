@@ -19,6 +19,7 @@ import { TypeTokens } from '../design/tokens/type';
 import { getUserId } from '../utils/auth';
 import { AppModalController } from '../utils/modal';
 import { ComponentContent } from '@kit.ArkUI';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // 合集命名弹窗参数对象：ComponentContent 需要「全局 @Builder + class 参数」；editing 由
 // openNameDialog 在 open 前写入（含局部变量 item——builder 体不可捕获方法局部变量）。
@@ -375,6 +376,7 @@ export struct CollectionPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.collectionTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

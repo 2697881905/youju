@@ -18,7 +18,8 @@ import type {
 } from '@kit.UIDesignKit';
 import { ComponentContent, SymbolGlyphModifier } from '@kit.ArkUI';
 import { isSystemMaterialActive, getMenuImmersiveMaterial, getSheetImmersiveMaterial } from '../utils/immersiveMaterial';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import {
   getPost,
   createComment,
@@ -2391,6 +2392,7 @@ export struct PostDetailView {
         .height('100%')
       }
       .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
       .titleBar(this.detailTitleBarOptions())
       // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。
       .mode(NavigationMode.Stack)

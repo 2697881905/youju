@@ -8,6 +8,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 import {
   buildPageTitleBarOptions,
   GlassTitleRow,
@@ -193,6 +194,7 @@ export struct AboutPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.aboutTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     // 穿底绘制链路：自身不裁切，内容才能画到栏下被模糊采样

@@ -16,6 +16,7 @@ import {
 import { EmptyState } from '../design/components/EmptyState';
 import { getUserId } from '../utils/auth';
 import { bumpNavReturnSignal } from '../utils/navReturnSignal';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 @Entry
 @Component
@@ -545,6 +546,7 @@ export struct PrivacySettingsPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.privacySettingsTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

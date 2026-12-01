@@ -54,7 +54,8 @@ import type {
 } from '@kit.UIDesignKit';
 import { LengthMetrics, SymbolGlyphModifier, window } from '@kit.ArkUI';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import { isDarkMode } from '../utils/theme';
 
 // 消息分段：通知 | 私信（导出给 Index 的标题栏渲染；本页 Swiper 与之共享选中态）
@@ -76,11 +77,23 @@ const MESSAGE_BADGE_ANCHOR_WIDTH_VP: number = 56;
 const MESSAGE_TITLE_ROW_VP: number = 56;
 // bottomBuilder 分段行高：36 控件 + 上 xs 呼吸位 + 下 28 材质投影净空（配平值）
 const MESSAGE_TAB_ROW_HEIGHT: number = LayoutTokens.segmentedHeight + SpaceTokens.xs + LayoutTokens.segmentBarShadowRoom;
-// 滚动模糊生效区间终点（vp）：与首页定稿一致（0 → 32 线性到位）
-const MESSAGE_BLUR_END_VP: number = 32;
-// IMMERSIVE 变体的模糊出图半径（同 PROFILE_BLUR_RADIUS：栏级材质会盖掉普通 GRADIENT_BLUR
-// 的透过模糊，必须换 IMMERSIVE_GRADIENT_BLUR + 本值动态门控——「我的」页同配方）
-const MESSAGE_BLUR_RADIUS: number = 50;
+// 滚动模糊生效区间终点（vp）：2026-12-01 从 [0,32] 右移为 [32,64]（区间宽度不变）——
+// 穿底设计下快捷筛选行（滚动内容首行，起点距栏底仅约 32vp）在未滚动（offset=0）时就被
+// 渐变模糊带覆盖，用户实测报「赞与收藏/新增关注/评论已进入顶栏渐变模糊」（截图实证：红点
+// 角标虚化不可读，模糊带下探栏底约 70vp）。startOffset 抬到 32 后 offset=0 强度归零，
+// 滚过 32vp 渐起；快捷行滚进栏区（offset≈47vp）时模糊已半强，衔接「滚走自然淡出」预期。
+// ⚠️ 不能改回「按滚动门控 blurRadius」：options 翻转会重建整条 titleBar，分段栏重挂闪烁
+// （:189 实证）。若本改动无效，说明磨砂来自栏级材质而非渐变特效，再换路线。
+const MESSAGE_BLUR_END_VP: number = 64;
+// IMMERSIVE 变体滚动模糊出图由 scrollEffect 接管（blurEffectiveStartOffset 32 / End 64）。
+// originalStyle 的常驻 blurRadius 已删（2026-12-01 二分实验定稿）：
+// ✗ blurRadius:50 常驻 → 磨砂 blur 半径在 mask 下边缘外扩约 70vp，盖住栏底之下 32vp 处的
+//   快捷筛选行（用户实测「未滚动即被渐变模糊覆盖」+ 截图实证模糊带下边界≈栏底+70vp，
+//   与 blurRadius 50 的扩散半径吻合）；startOffset 抬高证伪「渐变特效 offset 强度」假说后，
+//   二分收敛到本字段。
+// ✓ 恒 0（删除字段）不触发 options 值翻转 → 不复现「titleBar 重建致分段栏重挂闪烁」
+//   （该教训只适用于按滚动翻转的动态门控）；栏后纯画布时 IMMERSIVE 磨砂仅差 2~3 级灰度
+//   （原 :1410 注），栏面观感由栏级 EXQUISITE 材质承担，不依赖本字段。
 // 「上滑收起快捷筛选栏」的实现取舍（真机两轮实证）：
 // ✗ bottomBuilder.height 动态重配 → 只在首帧生效，运行期改高度无效（快筛行首测"丢失"根因）；
 // ✗ dynamicHideTitleBar({ hideBottomBuilder: true }) → 触发式整段收起（非跟手），真机割裂感；
@@ -1385,7 +1398,8 @@ onSystemNoticeRefreshSignal(): void {
       //（真机实测滚动帧 0/80 透过），IMMERSIVE 变体与材质共存、模糊经 originalStyle.blurRadius
       // 出图，由 msgBarScrolled（绝对偏移 >0）门控——「我的」页同配方。
       scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-      blurEffectiveStartOffset: LengthMetrics.vp(0),
+      // 未滚动（offset=0）时快捷筛选行被渐变模糊覆盖 → startOffset 抬到 32（见 MESSAGE_BLUR_END_VP 注释）
+      blurEffectiveStartOffset: LengthMetrics.vp(32),
       blurEffectiveEndOffset: LengthMetrics.vp(MESSAGE_BLUR_END_VP),
     };
     // 官方菜单项图标色两态各写一遍：originalStyle 只管 scroll 特效生效之前，接管后改读
@@ -1399,11 +1413,11 @@ onSystemNoticeRefreshSignal(): void {
     const style: TitleBarStyleOptions = {
       scrollEffectOpts: scrollEffect,
       originalStyle: {
-        // maskExtraHeight 压 0 让磨砂正好停在栏底；blurRadius 常驻（原按滚动门控会重建整条
-        // titleBar，导致 bottomBuilder 分段栏重挂闪烁；栏后纯画布时 IMMERSIVE 模糊仅差 2~3 级灰度）
+        // maskExtraHeight 压 0 让磨砂正好停在栏底；blurRadius 已删（原 50 常驻磨砂在 mask
+        // 下边缘外扩盖住快捷行，2026-12-01 实验定稿，见 MESSAGE_BLUR_END_VP 上方注释——
+        // 恒定无值不翻转 options，不复现动态门控的 titleBar 重建/分段栏闪烁）
         backgroundStyle: {
           backgroundColor: Color.Transparent,
-          blurRadius: MESSAGE_BLUR_RADIUS,
           maskExtraHeight: 0,
         },
         contentStyle: restContentStyle,
@@ -1879,6 +1893,7 @@ onSystemNoticeRefreshSignal(): void {
         }
         .index(this.dmTabIndex)
         .loop(false)              // 到边界不循环：与分段栏两端不可再点一致
+        .effectMode(EdgeEffect.Spring) // 边界回弹：云测滑动动效项要求 Swiper 到边界也有反馈动效
         .indicator(false)         // 进度点由分段栏承担
         .duration(this.shouldReduceMotion() ? MotionTokens.instant : MotionTokens.container)
         // 容器的 320ms + 轻微过冲的柔弹簧：整页位移用纯缓动会显干，带一点回稳才有"丝滑"感
@@ -1899,6 +1914,7 @@ onSystemNoticeRefreshSignal(): void {
     .height('100%')
     .backgroundColor(ColorTokens.canvas)
     }
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.messageHdsTitleBarOptions())
     .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
     .titleMode(HdsNavigationTitleMode.MINI)

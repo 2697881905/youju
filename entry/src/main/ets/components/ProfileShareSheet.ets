@@ -9,6 +9,7 @@ import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { RadiusTokens } from '../design/tokens/radius';
 import { TypeTokens } from '../design/tokens/type';
 import { resolveActionIcon } from '../utils/actionIcons';
+import { bottomNavInset } from '../utils/navMode';
 
 const AVATAR_SIZE: number = 56;
 const BUTTON_WIDTH: number = 72;
@@ -222,6 +223,6 @@ export struct ProfileShareSheet {
       .margin({ top: SpaceTokens.sm })
     }
     .width('100%')
-    .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, bottom: SpaceTokens.lg })
+    .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, bottom: SpaceTokens.lg + bottomNavInset() })
   }
 }

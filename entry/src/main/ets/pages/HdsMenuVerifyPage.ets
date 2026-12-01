@@ -48,6 +48,8 @@ import { Pressable } from '../design/motion/Pressable';
 import { resolveActionIcon } from '../utils/actionIcons';
 import { isSystemMaterialActive, TopButtonMaterialModifier, FloatingTopButtonMaterialModifier } from '../utils/immersiveMaterial';
 
+import { fixedThemeBarStyle } from '../utils/systemBar';
+
 const DOMAIN: number = 0x0000;
 const MENU_TAG: string = 'HdsMenuVerify';
 
@@ -428,6 +430,7 @@ struct HdsMenuVerifyPage {
         this.body()
       }
       .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
       .titleBar(this.verifyTitleBarOptions())
       .bindToScrollable([this.scroller])
       .width('100%')

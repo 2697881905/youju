@@ -23,6 +23,7 @@ import { IconTokens } from '../design/tokens/icon';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { getUserId } from '../utils/auth';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // 危险操作按钮底色：ds_danger(#FF3B30) 的 ~10% 透明度，与 ds_brand_tint 同 alpha 约定
 
@@ -227,6 +228,7 @@ export struct BlocklistPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.blocklistTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

@@ -65,7 +65,8 @@ import type {
 
 } from '@kit.UIDesignKit';
 import { isImmersiveLightSenseSupported, FloatingTopButtonMaterialModifier, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import { BottomTabBar } from '../design/components/BottomTabBar';
 import { PostDetailDestination } from './PostDetailDestination';
 import { UserProfileDestination } from './UserProfileDestination';
@@ -450,6 +451,8 @@ struct Index {
   @State onboardingSubmitting: boolean = false;
   @State statusBarHeight: number = 0;
   @State navBarHeight: number = 0;
+  // avoidAreaChange 监听注册守卫：setupFullScreen 可能被多次触发（onAppear 等），防重复注册
+  private avoidAreaListenerRegistered: boolean = false;
   // Dock 底部避让量：barBottomMargin 与指示器 cy **共用这一个变量**。
   // 之前两处各自调 bottomNavInset()（普通函数、无 UI 绑定），实测值在 setupFullScreen
   // 异步回来后翻了一档，栏体停在旧值、指示器跟到新值 → 模拟器上差出 31.7vp。
@@ -890,27 +893,42 @@ struct Index {
       }
       const win = await window.getLastWindow(ctx);
       await win.setWindowLayoutFullScreen(true);
-      const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-      this.statusBarHeight = this.getUIContext().px2vp(area.topRect.height);
-      // 底部避让区实测（审核问题③）：三键栏与手势指示条在 NEXT 上都由 TYPE_NAVIGATION_INDICATOR
-      // 报告（TYPE_SYSTEM bottomRect 实测为 0），取两者最大值。
-      // ⚠️ 高度分不开两种模式：模拟器手势条实测 27.9vp，真机三键栏 27.8vp。必须连 bottomRect
-      // 的**宽度**一起上报，由 navMode 用「是否横贯整屏」判别，否则模拟器会把手势条当三键栏、
-      // Dock 白抬 28.9vp（玻璃珠偏上 31.7vp 的真因）。
-      const sysBottom = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-      const navIndicator = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-      const sysH: number = this.getUIContext().px2vp(sysBottom.bottomRect.height);
-      const navH: number = this.getUIContext().px2vp(navIndicator.bottomRect.height);
-      this.navBarHeight = Math.max(sysH, navH);
-      AppStorage.setOrCreate<number>('statusBarHeight', this.statusBarHeight);
-      // 宽度取「贡献了那个最大高度的那条 rect」，否则满宽三键栏会被窄的手势条带偏。
-      // 这里补齐一轮重算：initNavModeWatcher 在窗口实测之前跑过，那时 navBarHeight 还是 0。
-      reportBottomAvoid(this.navBarHeight,
-        this.getUIContext().px2vp(navH >= sysH ? navIndicator.bottomRect.width : sysBottom.bottomRect.width),
-        this.screenWidthVp());
+      this.applyWindowInsets(win);
+      if (!this.avoidAreaListenerRegistered) {
+        this.avoidAreaListenerRegistered = true;
+        // 折叠屏展开/收起、分屏/小窗形态切换、窗口旋转时系统重新上报避让区
+        // （on('avoidAreaChange') 官方触发场景，@since 9）：全量重读重算，statusBarHeight /
+        // 底部避让量的消费方经 AppStorage/@StorageLink 即时刷新（Mate X7 等折叠形态切换
+        // 不再依赖回前台/重进页面兜底）。
+        win.on('avoidAreaChange', (_opts: window.AvoidAreaOptions): void => {
+          this.applyWindowInsets(win);
+        });
+      }
     } catch (e) {
       // 失败不阻断
     }
+  }
+
+  // 全量读取窗口避让区并写回状态与 AppStorage：首帧与形态变化回调共用。
+  private applyWindowInsets(win: window.Window): void {
+    const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+    this.statusBarHeight = this.getUIContext().px2vp(area.topRect.height);
+    // 底部避让区实测（审核问题③）：三键栏与手势指示条在 NEXT 上都由 TYPE_NAVIGATION_INDICATOR
+    // 报告（TYPE_SYSTEM bottomRect 实测为 0），取两者最大值。
+    // ⚠️ 高度分不开两种模式：模拟器手势条实测 27.9vp，真机三键栏 27.8vp。必须连 bottomRect
+    // 的**宽度**一起上报，由 navMode 用「是否横贯整屏」判别，否则模拟器会把手势条当三键栏、
+    // Dock 白抬 28.9vp（玻璃珠偏上 31.7vp 的真因）。
+    const sysBottom = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+    const navIndicator = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+    const sysH: number = this.getUIContext().px2vp(sysBottom.bottomRect.height);
+    const navH: number = this.getUIContext().px2vp(navIndicator.bottomRect.height);
+    this.navBarHeight = Math.max(sysH, navH);
+    AppStorage.setOrCreate<number>('statusBarHeight', this.statusBarHeight);
+    // 宽度取「贡献了那个最大高度的那条 rect」，否则满宽三键栏会被窄的手势条带偏。
+    // 这里补齐一轮重算：initNavModeWatcher 在窗口实测之前跑过，那时 navBarHeight 还是 0。
+    reportBottomAvoid(this.navBarHeight,
+      this.getUIContext().px2vp(navH >= sysH ? navIndicator.bottomRect.width : sysBottom.bottomRect.width),
+      this.screenWidthVp());
   }
 
   private startInit(): void {
@@ -2555,6 +2573,7 @@ struct Index {
         })
       }
       .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
       .titleBar(this.profileTitleBarOptions())
       // 「我的」是 Tab 根页，可这层 HdsNavigation 嵌在外层 Navigation 里，官方仍会画一颗返回钮，
       // 它的材质圆盘正好压在衬线标题底下（实测 Button [50,131][175,256] 与 Text「我的」同区）。

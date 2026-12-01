@@ -33,7 +33,8 @@ import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
 import { GlassBlurStyle, getSheetImmersiveMaterial, isSystemMaterialActive } from '../utils/immersiveMaterial';
 import { buildPageTransition } from '../utils/styles';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import { Pressable } from '../design/motion/Pressable';
 import { resolveTextPosterStyle, posterBucketOf, TEXT_POSTER_STYLES, TextPosterStyleOption } from '../utils/poster/posterTokens';
 import { renderPosterThumbnail } from '../utils/poster/posterRender';
@@ -872,6 +873,7 @@ struct PhotoPublishPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.photoTitleBarOptions())
     .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
     .bindToScrollable([this.publishScroller])
@@ -920,6 +922,7 @@ struct PhotoPublishPage {
       .height('100%')
       .indicator(true)
       .loop(false)
+      .effectMode(EdgeEffect.Spring) // 边界回弹：云测滑动动效项口径（翻页到首/末页再滑有反馈）
       .backgroundColor(Color.Black)
       Text('✕')
         .fontSize(22)

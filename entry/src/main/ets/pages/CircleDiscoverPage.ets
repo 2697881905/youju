@@ -19,6 +19,7 @@ import {
   isSystemMaterialActive,
 } from '../utils/immersiveMaterial';
 import { getToken } from '../utils/auth';
+import { barBottomReserve } from '../utils/cardTokens';
 import { CircleShowcaseCard } from '../components/CircleShowcaseCard';
 import { TagIcon } from '../components/TagIcon';
 import { IconButton } from '../design/components/IconButton';
@@ -754,11 +755,12 @@ export struct CircleDiscoverPage {
           }
         }
         .width('100%')
+        .padding({ bottom: barBottomReserve() })
         }
         .width('100%')
         .height('100%')
         .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .align(Alignment.TopStart)
       }
     }

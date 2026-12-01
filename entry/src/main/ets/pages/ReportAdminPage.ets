@@ -36,7 +36,8 @@ import { ComponentContent, SymbolGlyphModifier, LengthMetrics } from '@kit.ArkUI
 import { GlassTitleRow, HDS_MINI_BAR_ROW_VP } from '../design/components/HdsGlassBackSurface';
 import { NoticeStyleActionBar, NOTICE_STYLE_BAR_HEIGHT_VP } from '../design/components/NoticeStyleActionBar';
 import { isImmersiveLightSenseSupported, HDS_MATERIAL_TYPE_IMMERSIVE, HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import { BaseCard } from '../design/components/BaseCard';
 import { DesignButton } from '../design/components/DesignButton';
 import { EmptyState } from '../design/components/EmptyState';
@@ -1115,8 +1116,8 @@ export struct ReportAdminPage {
   statusPill(g: ReportGroup): void {
     Row({ space: SpaceTokens.xs }) {
       Column()
-        .width(6)
-        .height(6)
+        .width(8)
+        .height(8)
         .borderRadius(RadiusTokens.pill)
         .backgroundColor(statusDotColor(g.status))
       Text(g.status === 'pending' ? this.pendingText(g) : statusLabel(g.status))
@@ -1136,8 +1137,8 @@ export struct ReportAdminPage {
   contentStatusPill(g: ReportGroup): void {
     Row({ space: SpaceTokens.xs }) {
       Column()
-        .width(6)
-        .height(6)
+        .width(8)
+        .height(8)
         .borderRadius(RadiusTokens.pill)
         .backgroundColor(
           g.targetStatus === 0 ? ColorTokens.danger : (g.targetStatus === 1 ? ColorTokens.brand : ColorTokens.tertiary)
@@ -1158,8 +1159,8 @@ export struct ReportAdminPage {
   bannedChip(): void {
     Row({ space: SpaceTokens.xs }) {
       Column()
-        .width(6)
-        .height(6)
+        .width(8)
+        .height(8)
         .borderRadius(RadiusTokens.pill)
         .backgroundColor(ColorTokens.danger)
       Text('已封禁')
@@ -1314,8 +1315,8 @@ export struct ReportAdminPage {
       } else {
         Row({ space: SpaceTokens.xs }) {
           Column()
-            .width(6)
-            .height(6)
+            .width(8)
+            .height(8)
             .borderRadius(RadiusTokens.pill)
             .backgroundColor(statusDotColor(g.status))
           Text('已处置 · ' + statusLabel(g.status))
@@ -1743,6 +1744,7 @@ export struct ReportAdminPage {
         .alignItems(HorizontalAlign.Start)
       }
       .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
       .titleBar(this.reportTitleBarOptions())
       // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。
       .mode(NavigationMode.Stack)

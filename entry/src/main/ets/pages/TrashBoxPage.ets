@@ -21,6 +21,7 @@ import { safeShowToast } from '../utils/toast';
 import { buildPageTitleBarOptions, GlassTitleRow } from '../design/components/HdsGlassBackSurface';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // 栏体高（vp）：MINI 标题区实测 175px ÷ 3.125 = 56vp。穿底时内容按这个值让位。
 const TRASH_BAR_ROW_VP: number = 56;
@@ -245,6 +246,7 @@ struct TrashBoxPage {
       .height('100%')
     }
     .mode(NavigationMode.Stack)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.trashTitleBarOptions())
     .titleMode(HdsNavigationTitleMode.MINI)
     // 渐变模糊的滚动源：没有它，栏后拿不到内容可采样，材质在纯白画布上只差 2~3 级看不出

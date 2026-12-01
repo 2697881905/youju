@@ -39,6 +39,7 @@ import { SoftChip } from '../design/components/SoftChip';
 import { FireworksOverlay } from '../design/motion/FireworksOverlay';
 import { formatCount } from '../utils/format';
 import { PostStats } from '../services/api';
+import { bottomNavInset } from '../utils/navMode';
 
 const CELL_SERIF_SIZE: number = 26; // 双数字衬线字号（浏览/互动率）
 const RING_SIZE: number = 92;       // 构成环直径
@@ -664,7 +665,7 @@ export struct PostStatsDialog {
       }
       }
       .width('100%')
-      .padding(SpaceTokens.lg)
+      .padding({ left: SpaceTokens.lg, right: SpaceTokens.lg, top: SpaceTokens.lg, bottom: SpaceTokens.lg + bottomNavInset() })
 
       if (this.celebrateActive) {
         FireworksOverlay({

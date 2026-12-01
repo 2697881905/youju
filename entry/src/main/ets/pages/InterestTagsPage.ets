@@ -22,6 +22,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { getUserId } from '../utils/auth';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 @Entry
 @Component
@@ -268,6 +269,7 @@ export struct InterestTagsPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.interestTagsTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

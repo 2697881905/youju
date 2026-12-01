@@ -3,6 +3,7 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
+import { bottomNavInset } from '../utils/navMode';
 
 // AI 联合优化（标题 + 正文）的新旧对照预览内容：由 pages/AiPolishPreviewPage 承载。
 // 顶栏（玻璃返回键 + 居中标题 + 右上角取消圆钮）由页面级 HdsNavigation 提供，本组件只留纯内容。
@@ -130,6 +131,7 @@ export struct AiPolishPreviewSheet {
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
       .width('100%')
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
 
       Row({ space: SpaceTokens.lg }) {
         this.applyCheck('title', '替换标题')
@@ -156,7 +158,7 @@ export struct AiPolishPreviewSheet {
 
       left: SpaceTokens.lg,
       right: SpaceTokens.lg,
-      bottom: SpaceTokens.xl,
+      bottom: SpaceTokens.xl + bottomNavInset(),
     })
     .backgroundColor(ColorTokens.canvas)
   }

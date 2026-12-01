@@ -11,6 +11,7 @@ import { resolveActionIcon } from '../utils/actionIcons';
 import { openUserProfile, takeFollowListIntent } from '../utils/nav';
 import { getMainNavStack, UserProfileNavParams } from '../utils/navigationTransition';
 import { getUserId } from '../utils/auth';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // 我的关注/粉丝「主体视图」：router 壳（pages/MyFollowPage）与 Navigation 壳
 // （pages/MyFollowDestination）共用。差异点收敛为注入回调：
@@ -305,6 +306,7 @@ export struct MyFollowView {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.titleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

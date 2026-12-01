@@ -14,6 +14,7 @@ import { resolveActionIcon } from '../utils/actionIcons';
 import { ColorTokens } from '../design/tokens/color';
 import { SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { bottomNavInset } from '../utils/navMode';
 
 @CustomDialog
 export struct ShareToDmSheet {
@@ -223,5 +224,6 @@ export struct ShareToDmSheet {
     .height('72%')
     .backgroundColor($r('app.color.card_bg'))
     .borderRadius(16)
+    .padding({ bottom: SpaceTokens.sm + bottomNavInset() })
   }
 }

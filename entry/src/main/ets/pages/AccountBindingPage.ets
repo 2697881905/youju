@@ -15,6 +15,7 @@ import { SpaceTokens } from '../design/tokens/space';
 import { brandIconRes, brandTileTint } from '../utils/brandIcons';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 import {
   buildPageTitleBarOptions,
   GlassTitleRow,
@@ -249,6 +250,7 @@ struct AccountBindingPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.accountBindingTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

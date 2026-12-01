@@ -114,6 +114,7 @@ export struct DetailMediaCarousel {
         .animation({ duration: 250, curve: Curve.EaseInOut })
         .indicator(false)
         .loop(false)
+        .effectMode(EdgeEffect.Spring) // 边界回弹：云测滑动动效项口径（翻页到首/末页再滑有反馈）
         .disableSwipe(this.images.length <= 1)
         .onChange((index: number): void => {
           this.activeIndex = index;

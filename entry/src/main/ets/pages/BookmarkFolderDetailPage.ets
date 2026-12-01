@@ -17,6 +17,7 @@ import { getUserId } from '../utils/auth';
 import { gridColumnsForBreakpoint } from '../utils/responsive';
 import { AppModalController } from '../utils/modal';
 import { ComponentContent } from '@kit.ArkUI';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // —— 移动收藏夹弹窗参数对象（ComponentContent 需要「全局 @Builder + class 参数」，回调闭包
 // 捕获宿主 this 在 open 时构造；关闭走 closeCustomDialog(content) 同步可靠，不依赖
@@ -385,6 +386,7 @@ export struct BookmarkFolderDetailPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.folderTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

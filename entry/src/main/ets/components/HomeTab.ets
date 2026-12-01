@@ -19,7 +19,8 @@ import { safeShowToast } from '../utils/toast';
 import { resolveActionIcon } from '../utils/actionIcons';
 import { EmptyState } from '../design/components/EmptyState';
 import { ImmersiveSegmentBar, SegmentedItem } from '../design/components/ImmersiveSegmentBar';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import { DailyPostDeck } from './DailyPostDeck';
 import { ColorTokens } from '../design/tokens/color';
 import { IconTokens } from '../design/tokens/icon';
@@ -1368,6 +1369,7 @@ export struct HomeTab {
         }
         .index(this.feedIndex)
         .loop(false)                 // 到边界不循环：与分段栏两端不可再点一致
+        .effectMode(EdgeEffect.Spring) // 边界回弹：云测滑动动效项要求 Swiper 到边界也有反馈动效
         .indicator(false)            // 进度由分段栏承担
         .duration(MotionTokens.container)
         .curve(MotionCurves.springSoft)
@@ -1395,6 +1397,7 @@ export struct HomeTab {
     .width('100%')
     .height('100%')
     }
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.homeHdsTitleBarOptions())
     .systemBarStyle(this.fixedSystemBarStyle(), this.fixedSystemBarStyle())
     .titleMode(HdsNavigationTitleMode.MINI)

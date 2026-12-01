@@ -17,6 +17,7 @@ import { ColorTokens } from '../design/tokens/color';
 import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 interface IndexedPost {
   index: number;
@@ -353,6 +354,7 @@ export struct CollectionDetailPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.titleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

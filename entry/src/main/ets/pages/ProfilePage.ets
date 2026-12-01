@@ -1085,7 +1085,7 @@ export struct ProfilePage {
           this.onListScroll(0);
         }
       })
-      .edgeEffect(EdgeEffect.Spring)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .divider({ strokeWidth: 0 })
       // ⚠️ 不要给这条 List 挂自定义手势（PanGesture/SwipeGesture 都试过）：挂上之后快速
       // 多次切换分段，List 子树的重渲染会被框架丢弃——选中面照常切换、fetch/setPagePosts

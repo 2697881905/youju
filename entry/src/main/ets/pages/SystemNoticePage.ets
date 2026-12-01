@@ -20,6 +20,7 @@ import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { RadiusTokens } from '../design/tokens/radius';
 import { TypeTokens } from '../design/tokens/type';
 import { NoticeStyleActionBar, NOTICE_STYLE_BAR_HEIGHT_VP } from '../design/components/NoticeStyleActionBar';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 
 const PAGE_SIZE: number = 50;
@@ -462,6 +463,7 @@ export struct SystemNoticePage {
       }
       .mode(NavigationMode.Stack)
       .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
       .titleBar(this.titleBarOptions())
       .bindToScrollable([this.pageScroller])
       .clip(false)

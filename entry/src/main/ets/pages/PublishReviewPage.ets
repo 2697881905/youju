@@ -25,6 +25,7 @@ import { buildPageTransition } from '../utils/styles';
 import { ColorTokens } from '../design/tokens/color';
 import { SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 const INSIGHT_GENRES: string[] = ['review', 'pitfall', 'tutorial', 'debate'];
 
@@ -302,6 +303,7 @@ struct PublishReviewPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.reviewTitleBarOptions())
     // 顶栏渐变模糊的驱动源（随记预览页同款）；缺这行栏体回退实色底
     .bindToScrollable([this.reviewScroller])

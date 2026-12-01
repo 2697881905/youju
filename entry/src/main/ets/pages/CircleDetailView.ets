@@ -36,7 +36,8 @@ import type {
 } from '@kit.UIDesignKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { HDS_MATERIAL_LEVEL_EXQUISITE } from '../utils/immersiveMaterial';
-import { requestSystemBarRefresh } from '../utils/systemBar';
+import { requestSystemBarRefresh,
+  fixedThemeBarStyle} from '../utils/systemBar';
 import { resolveActionIcon } from '../utils/actionIcons';
 import { buildGlassBackIcon, buildGlassTitleBarStyle } from '../design/components/HdsGlassBackSurface';
 import { Reveal } from '../design/motion/Reveal';
@@ -588,6 +589,7 @@ export struct CircleDetailView {
       .alignItems(HorizontalAlign.Start)
     }
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.circleTitleBarOptions())
     // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。
     .mode(NavigationMode.Stack)

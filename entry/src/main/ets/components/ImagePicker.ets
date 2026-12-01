@@ -344,7 +344,7 @@ export struct ImagePicker {
           }
         }
       }
-      .edgeEffect(EdgeEffect.Spring)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .columnsTemplate('1fr 1fr 1fr')
       .columnsGap(SpaceTokens.sm)
       .rowsGap(SpaceTokens.sm)

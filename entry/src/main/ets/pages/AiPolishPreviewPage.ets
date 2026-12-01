@@ -17,6 +17,7 @@ import { ColorTokens } from '../design/tokens/color';
 import { resolveActionIcon } from '../utils/actionIcons';
 import { aiPolishPreviewStore, AiPolishPreviewDraft } from '../utils/aiPolishPreviewStore';
 import { buildPageTransition } from '../utils/styles';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 @Entry
 @Component
@@ -116,6 +117,7 @@ struct AiPolishPreviewPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.titleBarOptions())
     // 栏体渐变模糊/沉浸材质的驱动源；缺这行栏体回退实色底
     .bindToScrollable([this.pageScroller])

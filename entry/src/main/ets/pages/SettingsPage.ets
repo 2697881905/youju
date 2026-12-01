@@ -8,6 +8,7 @@ import { safeShowToast } from '../utils/toast';
 import { toggleDarkMode, setFollowSystem } from '../utils/theme';
 import { buildPageTransition } from '../utils/styles';
 import { SpaceTokens } from '../design/tokens/space';
+import { barBottomReserve } from '../utils/cardTokens';
 import { GroupCardStyle } from '../utils/groupCardStyle';
 import { APP_VERSION_NAME } from '../utils/buildMode';
 import { resolveSettingsIcon } from '../utils/settingsIcons';
@@ -23,6 +24,7 @@ import {
 } from '../design/components/HdsGlassBackSurface';
 import { shareUserDataExport } from '../utils/dataExport';
 import { bumpNavReturnSignal } from '../utils/navReturnSignal';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 @Entry
 @Component
@@ -408,7 +410,7 @@ export struct SettingsPage {
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .layoutWeight(1)
       .width('100%')
-      .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: 16 })
+      .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: barBottomReserve() })
       .scrollBar(BarState.Off);
       }
       .width('100%')
@@ -416,6 +418,7 @@ export struct SettingsPage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.settingsTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

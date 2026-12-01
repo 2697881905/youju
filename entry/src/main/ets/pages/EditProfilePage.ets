@@ -23,6 +23,7 @@ import { TypeTokens } from '../design/tokens/type';
 import { EditableProfilePreview } from '../components/EditableProfilePreview';
 import { FrameSheetParams, FrameSheetView } from '../components/FrameSheetView';
 import { ComponentContent } from '@kit.ArkUI';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // ComponentContent 要求 wrapBuilder 包全局 @Builder（视图本体在 FrameSheetView）
 @Builder
@@ -601,6 +602,7 @@ export struct EditProfilePage {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.editProfileTitleBarOptions())
     .bindToScrollable([this.pageScroller])
     .clip(false)

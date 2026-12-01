@@ -60,6 +60,7 @@ import type {
 } from '@kit.UIDesignKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import display from '@ohos.display';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // 展示兜底：只负责「第几环 / 多大」；色相由分类 token 决定。
 // 名称、分类、简介、成员数、关注态、权重、未读、最近帖全部以服务端 overview 为准。
@@ -1847,6 +1848,7 @@ export struct CircleTab {
     .backgroundColor(this.cosmicMode ? COSMIC_PAGE_BG : ColorTokens.canvas)
     .animation({ duration: MotionTokens.base, curve: MotionCurves.standard })
     }
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.circleHdsTitleBarOptions())
     .titleMode(HdsNavigationTitleMode.MINI)
     // 默认 Auto 在展开宽度切 Split，navBar 列被压成 240vp、右栏常驻预留 → 整页挤在左侧。

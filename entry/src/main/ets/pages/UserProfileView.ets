@@ -35,6 +35,7 @@ import { GlassPillButton } from '../design/components/GlassPillButton';
 import { PostCollectionState } from '../components/PostCollectionState';
 import { isSystemMaterialActive, getMenuImmersiveMaterial } from '../utils/immersiveMaterial';
 import { gridColumnsForBreakpoint } from '../utils/responsive';
+import { fixedThemeBarStyle } from '../utils/systemBar';
 
 // 「更多」系统 Menu 的弹出锚点 id：与标题栏「更多」官方圆钮同位的透明锚点（见 build()）
 const USER_PROFILE_MORE_ANCHOR_ID: string = 'userProfileMoreMenuAnchor';
@@ -877,6 +878,7 @@ export struct UserProfileView {
     }
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(fixedThemeBarStyle(), fixedThemeBarStyle())
     .titleBar(this.userProfileTitleBarOptions())
     .width('100%')
     .height('100%')
@@ -965,7 +967,7 @@ export struct UserProfileView {
         .height('100%')
         .scrollBar(BarState.Off)
         .contentStartOffset(this.userProfileListInset())
-        .edgeEffect(EdgeEffect.Spring)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .divider({ strokeWidth: 0 })
         .padding({ bottom: SpaceTokens.xl })
         .onReachEnd((): void => {
