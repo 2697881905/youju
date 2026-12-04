@@ -1,5 +1,5 @@
 import { StructuredBlock, StructuredDocument, StructuredEvidence } from '../models/types';
-import { evidenceOf, structuredBlockHasContent, structuredBlockTypeLabel } from '../utils/structuredDocument';
+import { evidenceOf, structuredBlockContentKey, structuredBlockHasContent, structuredBlockTypeLabel } from '../utils/structuredDocument';
 import { resolveDisplayImageUrl } from '../services/api';
 import { GlassBlurStyle, getSheetImmersiveMaterial, isSystemMaterialActive } from '../utils/immersiveMaterial';
 import { Pressable } from '../design/motion/Pressable';
@@ -47,6 +47,10 @@ export struct StructuredFlowView {
   @Prop planBVotes: number = 0;
   @Prop myVote: string = '';
   @Prop debateInteractive: boolean = false;
+  // 所见即所得（2026-12-05 口径演进：用户要求块排序贯穿发布后，默认 true）——槽位按
+  // 块实际顺序生成、类型决定版式，上下移动块在预览与详情页都立即反映；体裁槽位落位
+  // （slotSpecs，原规格 4.2）保留为显式传 false 的回退路径。
+  @Prop followBlockOrder: boolean = true;
   onVote: (choice: string) => void = (_choice: string): void => {};
   // 证据清单弹层：整份信息流共用一个 bindSheet，而不是每个块各绑一个——
   // 多个块同时挂同一个 isShow 会一起弹出来。
@@ -178,6 +182,15 @@ export struct StructuredFlowView {
         content.push(block);
       }
     }
+    if (this.followBlockOrder) {
+      // 所见即所得：按块实际顺序逐块出槽，类型决定版式（insight=verdict 判词先行、
+      // compare/list/steps 各用专属版式，未知类型 generic 兜底）；块序即渲染序，
+      // 预览与发布后的详情页一致；显式传 false 回退体裁槽位落位。
+      for (const block of content) {
+        out.push({ role: this.slotRoleOf(block.type), block: block });
+      }
+      return out;
+    }
     const usedIds: string[] = [];
     const primaryId: string = this.document.primaryBlockId;
     for (const spec of this.slotSpecs(this.genre)) {
@@ -208,6 +221,23 @@ export struct StructuredFlowView {
       }
     }
     return out;
+  }
+
+  // 块类型 → 版式槽位 role 的直映射（followBlockOrder 口径下用，不走体裁落位）
+  private slotRoleOf(type: string): string {
+    if (type === 'insight') {
+      return 'verdict';
+    }
+    if (type === 'compare') {
+      return 'compare';
+    }
+    if (type === 'list') {
+      return 'list';
+    }
+    if (type === 'steps') {
+      return 'steps';
+    }
+    return 'generic';
   }
 
   private slotSpecs(genre: string): StructuredSlotSpec[] {
@@ -827,7 +857,8 @@ export struct StructuredFlowView {
               .color(ColorTokens.separator)
           }
           this.slotSection(slot)
-        }, (slot: StructuredSlot) => slot.role + ':' + slot.block.id)
+        }, (slot: StructuredSlot, index: number) => slot.role + ':' + slot.block.id + ':'
+          + structuredBlockContentKey(slot.block) + ':' + String(index))
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)

@@ -143,6 +143,10 @@ export struct DetailActionBar {
   // 值的刷新点：settings 观察者回调 / EntryAbility.onForeground / Index.setupFullScreen
   // （首帧实测回写）/ PostDetailView.applyWindowInsets（avoidAreaChange 重测）。
   @StorageLink('bottomBarInsetVp') bottomBarInsetVp: number = 0;
+  // 键盘高度（vp）：Index.applyWindowInsets 经 avoidAreaChange 实时刷新（TYPE_KEYBOARD）。
+  // >0 = 键盘真实盖住导航条 → 聚焦避让归零贴键盘；=0（云测注入聚焦键盘未弹/收起中）→
+  // 保留避让，防输入栏贴屏底 8vp 被判避让不足（Mate 60 Pro 2026-12-02 实锤）。
+  @StorageLink('keyboardHeightVp') keyboardHeightVp: number = 0;
   // 点赞/收藏按钮组的自然宽度（未聚焦时实测一次）：输入层的让位 padding 用它计算
   @State actionsW: number = 0;
   // 智感握姿（官方 SmartReach 范式）：输入+发送 与 点赞/收藏 两组随握持手互换侧别，
@@ -312,6 +316,6 @@ export struct DetailActionBar {
     // 底部避让系统导航区仍按模式取值（三键 = 栏高 + 呼吸；手势 = 指示条高度，见 navMode.ets），
     // 键盘弹起后导航条已被键盘盖住 → 聚焦态归零，输入栏贴键盘不留缝（ChatView 同款口径）。
     .padding({ left: SpaceTokens.md, right: SpaceTokens.md, top: SpaceTokens.sm,
-      bottom: SpaceTokens.sm + (this.inputFocused ? 0 : this.bottomBarInsetVp) })
+      bottom: SpaceTokens.sm + (this.inputFocused && this.keyboardHeightVp > 0 ? 0 : this.bottomBarInsetVp) })
   }
 }

@@ -5,6 +5,7 @@ import { CircleTab } from '../components/CircleTab';
 import { CircleOnboarding } from '../components/CircleOnboarding';
 import { MessagePage } from './MessagePage';
 import { ProfilePage, PROFILE_SEGMENTS, BOOKMARK_SEGMENTS } from './ProfilePage';
+import { privacyManager } from '@kit.AppGalleryKit';
 import { initAuthStorage, getToken, getUserId, getCurrentUser, setSession, setPrivacyAgreed, isPrivacyAgreed, clearSession, PRIVACY_POLICY_VERSION } from '../utils/auth';
 import { getUnreadCount, getDmUnreadCount, getMe, recordPrivacyConsent, followTag, listTags, getPost, PostWithComments, resolveDisplayImageUrl, updateMe } from '../services/api';
 import { Tag } from '../models/types';
@@ -184,183 +185,6 @@ interface IndexTabItem {
   color?: ResourceColor;
 }
 
-// 首启/更新隐私同意弹窗。
-// 样式层完全对齐应用设计系统，面板规格与 PublishModePanel / FolderNameDialog 同规格
-// （panelWidth 344 / panelPadding lg / radius lg / solid 实色档）：
-//   · 材质走 solid 档（elevated 实色暖纸底 + separator 1px 发丝描边 + cardAmbient 阴影）。
-//     承载合规正文的浮层不用半透明玻璃 —— 玻璃底会让正文对比度随背景漂移，
-//     且 docs/feature-index.md 已实测「大面积承载正文不适合 outlined/透明底」。
-//   · 正文与链接落在 solid 底上的实测对比度（WCAG）：
-//     浅色 primary 17.9:1 / secondary 11.0:1 / brand 5.1:1；
-//     深色 primary 15.1:1 / secondary 8.1:1 / brand 7.6:1。全部 AA 及以上。
-//   · 底部两键：主键 DesignButton primary（brand 实色 + onBrand 字，浅 5.2:1 / 深 8.2:1），
-//     次键自绘（透明底 + separator 描边 + secondary 字，浅 11.0:1 / 深 8.1:1），
-//     不再用 iOS 亮红（旧实现 semantic_red 在浅色玻璃底上仅 3.1:1，不达 AA）。
-//   · 正文放 Scroll 并按屏高封顶（maxBodyHeightVp），长文滚动不塌陷、
-//     标题与按钮行常驻可见；面板宽度按屏宽封顶 344、下限 280，适配小屏与大屏。
-// 打开/关闭已迁 AppModalController 统一通道（utils/modal.ets，与 FolderNameDialog/FolderPickDialog
-// 等统一弹窗同体系）：本组件只负责内容壳与回调，不再持有 CustomDialogController。
-@Component
-struct PrivacyConsentDialog {
-  onClose: () => void = (): void => {};
-  getIsUpdate: () => boolean = (): boolean => false;
-  onReadPrivacy: () => void = (): void => {};
-  onReadAgreement: () => void = (): void => {};
-  onAgree: () => void = (): void => {};
-  onDecline: () => void = (): void => {};
-
-  // 屏宽（vp）：面板宽度基准。px→vp 走 densityPixels 除法（与 utils/navMode.ets 同法，
-  // 不依赖 px2vp 的 UIContext 形态 —— 那是 @since 22，高于工程下限 20）。
-  // 取不到时按应用标准宽度 344 兜底。
-  private screenWidthVp(): number {
-    try {
-      const d: number = display.getDefaultDisplaySync().densityPixels;
-      const w: number = display.getDefaultDisplaySync().width;
-      return d > 0 && w > 0 ? w / d : 344;
-    } catch (e) {
-      return 344;
-    }
-  }
-
-  // 面板宽度：标准 344；窄屏按屏宽留边不溢出，宽屏不再无限拉伸。
-  private panelWidth(): number {
-    const w: number = this.screenWidthVp();
-    return Math.max(280, Math.min(344, w - 48));
-  }
-
-  // 正文区最大高度（vp）：约屏高 1/3 封顶，保证标题与按钮行始终留在可视区内。
-  private maxBodyHeightVp(): number {
-    try {
-      const d: number = display.getDefaultDisplaySync().densityPixels;
-      const h: number = display.getDefaultDisplaySync().height;
-      if (d <= 0 || h <= 0) {
-        return 240;
-      }
-      return Math.max(160, Math.round(h / d / 3));
-    } catch (e) {
-      return 240;
-    }
-  }
-
-  @Builder
-  policyLink(label: string, action: () => void): void {
-    // 条款链接与 LoginView 底部「《用户协议》/《隐私政策》」同语言：brand 色 + headline 字重，
-    // 不加下划线（应用内链接统一不装饰，避免与正文混淆）。
-    Text(label)
-      .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-      .fontWeight(TypeTokens.headline.weight)
-      .lineHeight(TypeTokens.callout.lineHeight)
-      .fontColor(ColorTokens.brand)
-      .onClick((): void => {
-        action();
-      })
-  }
-
-  build() {
-    SpringPanel({ panelWidth: this.panelWidth(), panelPadding: SpaceTokens.lg, solid: true }) {
-      Column({ space: SpaceTokens.base }) {
-        // 标题：衬线 + headline 字级（与 PublishModePanel / FolderNameDialog 弹窗标题同规格）
-        Text(this.getIsUpdate() ? '隐私政策更新' : '隐私政策与用户协议')
-          .fontSize(TypeTokens.headline.size).fontFamily(TypeTokens.fontFamilySerif)
-          .fontWeight(TypeTokens.headline.weight)
-          .lineHeight(TypeTokens.headline.lineHeight)
-          .fontColor(ColorTokens.primary)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-
-        // 正文 + 条款链接：可滚动区，长文本滚动时标题/按钮不塌陷
-        Scroll() {
-          Column({ space: SpaceTokens.md }) {
-            Text(this.getIsUpdate()
-              ? '我们的隐私政策已更新，请阅读并重新同意以继续使用。'
-              : '欢迎使用有据。我们仅在为你提供内容推荐、账号安全等必要服务时收集相关信息。')
-              .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-              .fontWeight(TypeTokens.callout.weight)
-              .lineHeight(TypeTokens.callout.lineHeight)
-              .fontColor(ColorTokens.secondary)
-              .width('100%')
-
-            // 链接区：Flex 换行容器，窄屏/大字体下链接换行而不溢出
-            Flex({ wrap: FlexWrap.Wrap }) {
-              Text('点击查看')
-                .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-                .fontWeight(TypeTokens.callout.weight)
-                .lineHeight(TypeTokens.callout.lineHeight)
-                .fontColor(ColorTokens.tertiary)
-              this.policyLink('《隐私政策》', (): void => { this.onReadPrivacy(); })
-              Text('和')
-                .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-                .fontWeight(TypeTokens.callout.weight)
-                .lineHeight(TypeTokens.callout.lineHeight)
-                .fontColor(ColorTokens.tertiary)
-              this.policyLink('《用户协议》', (): void => { this.onReadAgreement(); })
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-        }
-        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-        .width('100%')
-        .constraintSize({ maxHeight: this.maxBodyHeightVp() })
-        .scrollBar(BarState.Off)
-
-        // 底部操作：主次分明。
-        // ⚠️ 写法约束（ArkTS 解析规则，报 10505001）：自定义组件若带尾随闭包
-        // `Foo({...}) { ... }`，闭包后**不能再接属性链**。Pressable / SpringPanel 都属此类，
-        // 不能写成 `Pressable({...}){...}.layoutWeight(1)`（本项目 ReportAdminPage.ets:1153
-        // 已记过同一条坑）。DesignButton 走构造参数、无尾随闭包，故可以链式挂 layoutWeight。
-        //   · 同意 = DesignButton primary：brand 实色 + onBrand 字（浅 5.2:1 / 深 8.2:1），
-        //     填充与面板 5.1:1 / 7.6:1，主键辨识度足够。
-        //   · 不同意 = 自绘：透明底 + separator 描边 + secondary 字。
-        //     不用 DesignButton('outlined'/'glass')：二者在 elevated 实色底上的描边
-        //     分别只有 1.07:1 与 1.09:1（barBorder / separator 压 elevated），
-        //     等于看不见 —— 见 docs/home-segmented-control-style-audit.md §5.2。
-        //     按压反馈用 Text.stateStyles（同 SettingsPage.ets:189 写法）。
-        Row({ space: SpaceTokens.md }) {
-          Text('不同意')
-            .layoutWeight(1)
-            .height(LayoutTokens.minTouchTarget)
-            .textAlign(TextAlign.Center)
-            .fontSize(TypeTokens.callout.size).fontFamily(TypeTokens.fontFamily)
-            .fontWeight(TypeTokens.headline.weight)
-            .lineHeight(TypeTokens.callout.lineHeight)
-            .fontColor(ColorTokens.secondary)
-            .backgroundColor(Color.Transparent)
-            .border({ width: 1, color: ColorTokens.separator, style: BorderStyle.Solid })
-            .borderRadius(RadiusTokens.pill)
-            .stateStyles({
-              normal: {
-                .opacity(1)
-              },
-              pressed: {
-                .opacity(0.7)
-                .scale({ x: 0.97, y: 0.97 })
-              }
-            })
-            .onClick((): void => {
-              this.onClose();
-              this.onDecline();
-            })
-
-          DesignButton({
-            label: '同意并继续',
-            fillWidth: true,
-            visualHeight: LayoutTokens.minTouchTarget,
-            action: (): void => {
-              this.onClose();
-              this.onAgree();
-            },
-          })
-            .layoutWeight(1)
-        }
-        .width('100%')
-      }
-      .width('100%')
-    }
-  }
-}
-
 // 主页头像点击 → 更换头像框半页面（命令式 ComponentContent 用）：
 // 与编辑资料页同款全局 @Builder + class 参数，视图本体在 FrameSheetView。
 @Builder
@@ -372,31 +196,6 @@ function renderProfileFrameSheetWrapper($$: FrameSheetParams): void {
     avatarFrame: $$.avatarFrame,
     onClose: $$.onClose,
     onSelect: $$.onSelect,
-  })
-}
-
-// 协议弹窗参数对象：ComponentContent 需要「全局 @Builder + class 参数」——页面闭包与 @Builder
-// 方法引用均无法进 ComponentContent；回调闭包捕获 Index 的 this，在 showPrivacyDialog 内构造。
-// 关闭走 closeCustomDialog(content)：同步可靠，不依赖 dialogId（其 Promise 真机实为弹窗关闭时
-// 才回填，整个生命周期恒 -1——2026-11-25 双层弹窗实锤根因）。
-export class PrivacyConsentParams {
-  isUpdate: boolean = false;
-  onReadPrivacy: () => void = (): void => {};
-  onReadAgreement: () => void = (): void => {};
-  onAgree: () => void = (): void => {};
-  onDecline: () => void = (): void => {};
-  onClose: () => void = (): void => {};
-}
-
-@Builder
-function privacyConsentDialogBuilder(p: PrivacyConsentParams) {
-  PrivacyConsentDialog({
-    getIsUpdate: (): boolean => p.isUpdate,
-    onReadPrivacy: p.onReadPrivacy,
-    onReadAgreement: p.onReadAgreement,
-    onAgree: p.onAgree,
-    onDecline: p.onDecline,
-    onClose: p.onClose,
   })
 }
 
@@ -413,10 +212,6 @@ struct Index {
   // 点按（onTabBarClick 收口）对新页内容做 300ms 淡入（与玻璃珠行进同批），观感从「跳变」
   // 变「平滑过渡」；滑动/拖珠路径不经此回调、不受影响。条件绑定 currentIndex：只有新页参与淡入。
   @State tabFadeOpacity: number = 1;
-  @State privacyDialogShown: boolean = false; // 防隐私弹窗重复弹出
-  @State privacyDialogIsUpdate: boolean = false;
-  // 版本更新二次征求的本次启动闸门（见 checkPrivacyUpdate）：非 @State，不参与渲染
-  private privacyUpdateChecked: boolean = false;
   // 登录后补记隐私同意的本次启动闸门（见 reportPendingPrivacyConsent）
   private privacyConsentReported: boolean = false;
   // 隐私同意标记（PersistentStorage 字符串 '0'/'1'，见 utils/auth.ets）。
@@ -434,10 +229,6 @@ struct Index {
   @StorageLink('pushRouteSeq') @Watch('onPushRouteChanged') pushRouteSeq: number = 0;
   // 剪贴板分享链接检查信号（EntryAbility.onForeground 递增）：暖前台回切时重新检测。
   // 冷启动的检测点在 continueLaunchFlow（挂载后一次性触发）。
-  // 明示同意弹窗走 AppModalController 统一通道；autoCancel=false（只能走两条明路，
-  // 否则点外关闭后 privacyAgreed 仍 '0' 且不再重弹，绕过告知—同意闸门），builder 在
-  // showPrivacyDialog() 内构建。
-  private privacyConsentModal: AppModalController = new AppModalController();
   @StorageLink('clipboardCheckSeq') @Watch('onClipboardCheckSeq') clipboardCheckSeq: number = 0;
   // 剪贴板命中的帖子（确认面板数据）。id > 0 = 面板展示中，期间忽略重复检查信号。
   @State clipboardPostId: number = 0;
@@ -681,11 +472,6 @@ struct Index {
     this.resetProfileSettingsIcon();
     this.resetProfileBookIcon();
     this.resetProfileEditIcon();
-    // 从隐私政策/用户协议页返回时，若用户尚未同意，重新弹出同意弹窗（审核可用性修复）
-    if (this.privacyDialogShown && !isPrivacyAgreed()) {
-      this.showPrivacyDialog(this.privacyDialogIsUpdate);
-      return;
-    }
     if (this.launchComplete && getToken() !== '') {
       this.refreshUnread();
       this.maybeShowCircleOnboarding();
@@ -920,6 +706,11 @@ struct Index {
     // Dock 白抬 28.9vp（玻璃珠偏上 31.7vp 的真因）。
     const sysBottom = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
     const navIndicator = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+    // 键盘高度（TYPE_KEYBOARD）：弹起时 bottomRect.height>0、收起为 0。
+    // 底部输入栏的聚焦避让据此切换：键盘真正盖住导航条 → 归零贴键盘；键盘未覆盖导航条
+    // （云测注入聚焦键盘未弹/收起中）→ 保留避让，防输入栏贴屏底被判避让不足。
+    const kb = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD);
+    AppStorage.setOrCreate<number>('keyboardHeightVp', this.getUIContext().px2vp(kb.bottomRect.height));
     const sysH: number = this.getUIContext().px2vp(sysBottom.bottomRect.height);
     const navH: number = this.getUIContext().px2vp(navIndicator.bottomRect.height);
     this.navBarHeight = Math.max(sysH, navH);
@@ -944,8 +735,6 @@ struct Index {
     }
     this.validateStartupSession();
     this.refreshUnread();
-    // 政策改版的二次征求（服务端按版本号权威判定）：放在圈子引导之前，避免两个弹窗叠在一起
-    this.checkPrivacyUpdate();
     this.maybeShowCircleOnboarding();
     this.initPushCapabilities();
     // 冷启动若来自通知点击，路由意图在 Index 挂载前已由 EntryAbility 写入 AppStorage，此处补消费
@@ -1135,14 +924,15 @@ struct Index {
       return;
     }
     this.launchComplete = true;
-    // 隐私需「明示同意」：首启未同意时弹出自检同意弹窗（含「不同意」退出，满足审核红线）。
-    // 不再叠加 checkPrivacyUpdate 的版本更新二次弹窗，避免多个隐私弹窗。
+    // 隐私明示同意由平台「标准化隐私声明托管服务」承担（AGC 2026-12-02 审核打回：接入托管后
+    // 须删除自绘隐私弹窗防双弹窗）。托管语义 = 系统首启自动代弹标准化声明+用户协议，用户点
+    // 「同意」才放行进入首页、拒绝自动退出；托管政策支持动态变更（无需应用侧随版本重征求，
+    // 原 checkPrivacyUpdate 链路一并删除）。本方法能执行即托管流程已在进行——查签署状态驱动
+    // 闸门：已同意 → 置位走同意链；未同意/需重签 → 应用侧调 requestAppPrivacyConsent 拉起
+    // 托管弹窗拿结果（与系统自动弹同源，无自绘第二弹窗）；异常 → 兜底放行 + 日志（防托管控
+    // 异常时应用卡死，审核主路径托管配置正常）。
     if (!isPrivacyAgreed()) {
-      // 闸门补齐：置位让 checkPrivacyUpdate 的闸门正确拦截（否则版本核对路径会二次弹窗）。
-      // 旧 @CustomDialog 时代靠 controller.open() 的系统级防重掩盖了这处缺失，迁
-      // openCustomDialog 后 dialogId 异步防重被竞态窗口击穿（2026-11-25 真机双弹窗实锤）。
-      this.privacyDialogShown = true;
-      this.showPrivacyDialog();
+      this.ensurePrivacyConsent();
       return;
     }
     this.startInit();
@@ -1225,74 +1015,6 @@ struct Index {
     }
   }
 
-  // 登录态稳定后异步核对服务端隐私同意版本；过期则重新弹窗（版本更新场景）。
-  // 网络失败/未配置时不阻断使用，以本地 privacyAgreed 标记为准。
-  // ⚠️ 每次启动最多问一次：agreePrivacy() 会重走 startInit()。若服务端要求的版本与本机上报的
-  // 版本暂时不一致（后端 PRIVACY_POLICY_VERSION 未随包发布时 /privacy-consent 返回 409），
-  // privacyRequired 会一直为 true，不设闸就是「同意 → 立刻又弹」的死循环。
-  private checkPrivacyUpdate(): void {
-    if (this.privacyDialogShown || this.privacyUpdateChecked) {
-      return;
-    }
-    this.privacyUpdateChecked = true;
-    getMe().then((me) => {
-      if (me.privacyRequired) {
-        this.privacyDialogShown = true;
-        this.showPrivacyDialog(true);
-      }
-    }).catch((e: Error) => {
-      // 失败不阻断（离线/后端未起），但保留最小日志便于排查
-      hilog.warn(0x0000, 'Index', 'getMe 失败（不阻断首启）: %{public}s', String(e.message));
-    });
-  }
-
-  // 协议弹窗内容：必须引用 @Builder 方法而非闭包内联组件——builder 闭包内直接组件调用
-  // 在真机会抛 TypeError: class constructor cannot called without 'new'（2026-11-25 实锤，
-  // 与 CircleDetailView bottomBuilder 的 builder 解析陷阱同族：组件调用片段只能活在 @Builder 里）。
-  @Builder
-  privacyConsentDialogBuilder(): void {
-    PrivacyConsentDialog({
-      getIsUpdate: (): boolean => this.privacyDialogIsUpdate,
-      onReadPrivacy: (): void => {
-        // 审核修复：先关闭弹窗再打开政策页，避免内容被 Modal 遮挡无法阅读；返回后未同意则重弹
-        this.privacyDialogShown = true;
-        this.privacyConsentModal.close();
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/PrivacyPage' });
-      },
-      onReadAgreement: (): void => {
-        this.privacyDialogShown = true;
-        this.privacyConsentModal.close();
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/UserAgreementPage' });
-      },
-      onAgree: (): void => { this.agreePrivacy(); },
-      onDecline: (): void => { this.declinePrivacy(); },
-      onClose: (): void => { this.privacyConsentModal.close(); },
-    })
-  }
-
-  private showPrivacyDialog(isUpdate: boolean = false): void {
-    this.privacyDialogIsUpdate = isUpdate;
-    const params: PrivacyConsentParams = new PrivacyConsentParams();
-    params.isUpdate = isUpdate;
-    params.onReadPrivacy = (): void => {
-      // 审核修复：先关闭弹窗再打开政策页，避免内容被 Modal 遮挡无法阅读；返回后未同意则重弹
-      this.privacyDialogShown = true;
-      this.privacyConsentModal.close();
-      this.getUIContext().getRouter().pushUrl({ url: 'pages/PrivacyPage' });
-    };
-    params.onReadAgreement = (): void => {
-      this.privacyDialogShown = true;
-      this.privacyConsentModal.close();
-      this.getUIContext().getRouter().pushUrl({ url: 'pages/UserAgreementPage' });
-    };
-    params.onAgree = (): void => { this.agreePrivacy(); };
-    params.onDecline = (): void => { this.declinePrivacy(); };
-    params.onClose = (): void => { this.privacyConsentModal.close(); };
-    const content: ComponentContent<PrivacyConsentParams> =
-      new ComponentContent(this.getUIContext(), wrapBuilder(privacyConsentDialogBuilder), params);
-    this.privacyConsentModal.openContent(this.getUIContext(), content, { autoCancel: false });
-  }
-
   private agreePrivacy(): void {
     setPrivacyAgreed(); // 本地兜底（离线也能拦截首启）
     // 已登录则落地服务端（PIPL 可追溯）；失败不阻断（离线/后端未起）
@@ -1302,15 +1024,53 @@ struct Index {
         hilog.warn(0x0000, 'Index', '隐私同意落地失败（不阻断）: %{public}s', String(e.message));
       });
     }
-    this.privacyDialogShown = false;
     this.startInit();
     // 首启刚同意隐私：此刻起才允许读剪贴板，补一次检查（此前红线是「告知—同意前处理」）
     this.checkClipboardPostLinkAfterStart();
   }
 
-  private declinePrivacy(): void {
+  // 托管隐私闸门：查签署状态 → 未同意/需重签则拉起托管弹窗 → 按结果置位或退出。
+  // privacyManager（@kit.AppGalleryKit，@since 5.0.0(12)）：getAppPrivacyResult = 查签署状态
+  // （DISAGREED=0 / FULL_MODE_AGREED=1 / REQUIRE_RESIGNING_VERSION_UPDATE=2 需重签）；
+  // requestAppPrivacyConsent = 拉起标准化隐私弹窗（托管内容，应用内无自绘 UI）并异步返回结果。
+  private ensurePrivacyConsent(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    ctx.terminateSelf();
+    if (ctx === undefined || ctx === null) {
+      // 无上下文（极端时序）：兜底放行，避免主内容永不挂载
+      this.agreePrivacy();
+      return;
+    }
+    const allAgreed = (rs: privacyManager.AppPrivacyResult[]): boolean => {
+      return rs.length > 0 && rs.every((r: privacyManager.AppPrivacyResult): boolean => {
+        return r.result === privacyManager.AppPrivacyResultType.FULL_MODE_AGREED;
+      });
+    };
+    let agreed = false;
+    try {
+      agreed = allAgreed(privacyManager.getAppPrivacyResult());
+    } catch (e) {
+      // 查询失败（1006700003 未使用隐私管理服务 / 系统错误）：按未同意处理，走拉起通道兜底
+      agreed = false;
+    }
+    if (agreed) {
+      this.agreePrivacy();
+      return;
+    }
+    privacyManager.requestAppPrivacyConsent(ctx).then((res: privacyManager.ConsentResult): void => {
+      if (allAgreed(res.results)) {
+        this.agreePrivacy();
+      } else {
+        // 用户拒绝：与原自绘弹窗「不同意」行为一致（退出应用，审核红线语义不变）
+        const c = this.getUIContext().getHostContext() as common.UIAbilityContext;
+        if (c !== undefined && c !== null) {
+          c.terminateSelf();
+        }
+      }
+    }).catch((e: Error): void => {
+      // 拉起失败（1006700003 未接入托管 / 系统错误）：兜底放行 + 日志（防应用卡死）
+      hilog.warn(0x0000, 'Index', '托管隐私弹窗拉起失败，兜底放行: %{public}s', String(e.message));
+      this.agreePrivacy();
+    });
   }
 
   private refreshUnread(): void {
@@ -2731,7 +2491,11 @@ struct Index {
             }
             .width('100%')
             .padding({ left: LayoutTokens.tabBarSideMargin, right: LayoutTokens.tabBarSideMargin })
-            .margin({ bottom: LayoutTokens.tabBarBottomGap + this.dockNavInset })
+            .margin({ bottom: Math.max(LayoutTokens.tabBarBottomGap, DOCK_BOTTOM_MARGIN_BASE) + this.dockNavInset })
+            // 自绘 Dock 分支（API 20-22）底边距对齐 HdsTabs 分支（DOCK_BOTTOM_MARGIN_BASE）：
+            // 云测导航栏项 28vp 硬线——原 tabBarBottomGap(18)+手势 inset(0)=18vp 判失败
+            // （2026-12-01 Mate 80 复测导航栏 3 次不通过的头号嫌疑，主 Tab 页每页各判一次）。
+            // 手势档 max(18,30)+0=30 过线；三键档 30+28.8=58.8，与 23+ 分支完全同口径。
             .zIndex(50)
           }
         }

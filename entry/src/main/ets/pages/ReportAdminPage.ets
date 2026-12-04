@@ -17,7 +17,7 @@ import { timeAgo } from '../utils/format';
 import { buildPageTransition } from '../utils/styles';
 import { resolveActionIcon, resolveActionIconMorph } from '../utils/actionIcons';
 import { openPostDetail, openUserProfile } from '../utils/nav';
-import { bottomNavInset } from '../utils/cardTokens';
+
 import { Avatar } from '../design/components/Avatar';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType } from '@kit.UIDesignKit';
 import type {
@@ -1116,8 +1116,8 @@ export struct ReportAdminPage {
   statusPill(g: ReportGroup): void {
     Row({ space: SpaceTokens.xs }) {
       Column()
-        .width(8)
-        .height(8)
+        .width(10)
+        .height(10)
         .borderRadius(RadiusTokens.pill)
         .backgroundColor(statusDotColor(g.status))
       Text(g.status === 'pending' ? this.pendingText(g) : statusLabel(g.status))
@@ -1137,8 +1137,8 @@ export struct ReportAdminPage {
   contentStatusPill(g: ReportGroup): void {
     Row({ space: SpaceTokens.xs }) {
       Column()
-        .width(8)
-        .height(8)
+        .width(10)
+        .height(10)
         .borderRadius(RadiusTokens.pill)
         .backgroundColor(
           g.targetStatus === 0 ? ColorTokens.danger : (g.targetStatus === 1 ? ColorTokens.brand : ColorTokens.tertiary)
@@ -1159,8 +1159,8 @@ export struct ReportAdminPage {
   bannedChip(): void {
     Row({ space: SpaceTokens.xs }) {
       Column()
-        .width(8)
-        .height(8)
+        .width(10)
+        .height(10)
         .borderRadius(RadiusTokens.pill)
         .backgroundColor(ColorTokens.danger)
       Text('已封禁')
@@ -1315,8 +1315,8 @@ export struct ReportAdminPage {
       } else {
         Row({ space: SpaceTokens.xs }) {
           Column()
-            .width(8)
-            .height(8)
+            .width(10)
+            .height(10)
             .borderRadius(RadiusTokens.pill)
             .backgroundColor(statusDotColor(g.status))
           Text('已处置 · ' + statusLabel(g.status))
@@ -1738,8 +1738,11 @@ export struct ReportAdminPage {
         .width('100%')
         .height('100%')
         // 底部避让：三键导航条下最后一张卡的处置按钮不能被压住
-        // （顶部避让已由标题栏承担，此处不再补 statusBarHeight —— 避让只此一处）
-        .padding({ bottom: bottomNavInset() })
+        // （顶部避让已由标题栏承担，此处不再补 statusBarHeight —— 避让只此一处）。
+        // 2026-12-02 云测导航栏 8 次不通过：原 bottomNavInset()（Dock 语义、手势档=0）
+        // 导致手势设备滚动垫底为 0、末项被指示条遮挡——改用响应式 bottomBarInsetVp
+        // （手势 24 / 三键 29.8，与 ：449 通知列表垫底同口径）。
+        .padding({ bottom: this.bottomBarInset })
         .backgroundColor(ColorTokens.canvas)
         .alignItems(HorizontalAlign.Start)
       }

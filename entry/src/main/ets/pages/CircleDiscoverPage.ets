@@ -360,7 +360,7 @@ export struct CircleDiscoverPage {
     Text(text)
       .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
       .fontWeight(TypeTokens.headline.weight)
-      .fontColor(ColorTokens.quaternary)
+      .fontColor(ColorTokens.tertiary)
       .letterSpacing(1)
       .margin({ top: SpaceTokens.md, bottom: SpaceTokens.xs })
   }
@@ -399,15 +399,15 @@ export struct CircleDiscoverPage {
         SymbolGlyph(this.rowChevronMorphName === item.name
           ? $r('sys.symbol.chevron_right_circle')
           : $r('sys.symbol.chevron_right'))
-          .fontSize(TypeTokens.callout.size)
-          .fontColor([ColorTokens.quaternary])
+          .fontSize(18)
+          .fontColor([ColorTokens.tertiary])
           .symbolEffect(new ReplaceSymbolEffect(), true)
       } else {
         SymbolGlyph(this.rowChevronMorphName === item.name
           ? $r('sys.symbol.chevron_right_circle')
           : $r('sys.symbol.chevron_right'))
-          .fontSize(TypeTokens.callout.size)
-          .fontColor([ColorTokens.quaternary])
+          .fontSize(18)
+          .fontColor([ColorTokens.tertiary])
       }
     }
     .width('100%')
@@ -446,7 +446,7 @@ export struct CircleDiscoverPage {
       Text(group.category)
         .fontSize(TypeTokens.overline.size).fontFamily(TypeTokens.fontFamily)
         .fontWeight(TypeTokens.headline.weight)
-        .fontColor(ColorTokens.quaternary)
+        .fontColor(ColorTokens.tertiary)
         .letterSpacing(1)
       Blank()
       if (group.items.length > 3) {
@@ -620,15 +620,15 @@ export struct CircleDiscoverPage {
               SymbolGlyph(this.rowChevronMorphName === item.name
                 ? $r('sys.symbol.chevron_right_circle')
                 : $r('sys.symbol.chevron_right'))
-                .fontSize(TypeTokens.callout.size)
-                .fontColor([ColorTokens.quaternary])
+                .fontSize(18)
+                .fontColor([ColorTokens.tertiary])
                 .symbolEffect(new ReplaceSymbolEffect(), true)
             } else {
               SymbolGlyph(this.rowChevronMorphName === item.name
                 ? $r('sys.symbol.chevron_right_circle')
                 : $r('sys.symbol.chevron_right'))
-                .fontSize(TypeTokens.callout.size)
-                .fontColor([ColorTokens.quaternary])
+                .fontSize(18)
+                .fontColor([ColorTokens.tertiary])
             }
           }
           .width('100%')

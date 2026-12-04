@@ -154,6 +154,8 @@ export struct ChatView {
   // 内容级底部安全内边距（三键避让与手势指示条取大，见 utils/navMode.ets）：
   // 输入栏避让取此单一响应源；手势下不会落进指示条触发区（AGC 导航栏审核项）。
   @StorageLink('bottomBarInsetVp') bottomBarInsetVp: number = 0;
+  // 键盘高度（vp）：>0 = 键盘真实盖住导航条（聚焦避让归零贴键盘）；=0 保留避让防贴屏底
+  @StorageLink('keyboardHeightVp') keyboardHeightVp: number = 0;
   // 状态栏高度（Index 启动时写入 AppStorage）：穿底让位用
   @StorageProp('statusBarHeight') statusBarHeight: number = 0;
   // 模糊出图开关（IMMERSIVE 变体的 blurRadius 门控，绝对偏移驱动——§36 同款）
@@ -1591,7 +1593,7 @@ export struct ChatView {
       right: SpaceTokens.md,
       top: SpaceTokens.sm,
       // 底部避让：系统导航区（仅键盘未弹起时预留）+ 内嵌分栏的宽屏底部停靠栏
-      bottom: SpaceTokens.md + (this.inputFocused ? 0 : this.bottomBarInsetVp)
+      bottom: SpaceTokens.md + (this.inputFocused && this.keyboardHeightVp > 0 ? 0 : this.bottomBarInsetVp)
         + this.embeddedDockReserve(),
     })
     .margin({ top: SpaceTokens.xs });

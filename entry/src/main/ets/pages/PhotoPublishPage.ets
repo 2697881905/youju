@@ -4,6 +4,7 @@ import { listTags, aiAssistEnabled, aiPolishDraft, AiPolishDraftResult, resolveD
 import { Genre, StructuredData, StructuredDocument, Tag, MentionRef, MentionCandidate } from '../models/types';
 import { ImagePicker } from '../components/ImagePicker';
 import { safeShowToast } from '../utils/toast';
+import { AI_FEATURE_HIDDEN } from '../utils/aiGating';
 import { AiAssistChip } from '../components/AiAssistChip';
 import { AiPolishApplied, aiPolishPreviewStore } from '../utils/aiPolishPreviewStore';
 import { findActiveAtMention, applyAtMention } from '../utils/atMention';
@@ -430,7 +431,7 @@ struct PhotoPublishPage {
       return;
     }
     // 干货区依赖 AI 拆块：AI 明确不可用时先轻确认，避免作者点发布后才发现只能按原文发
-    if (this.currentZone() === 'insight' && this.aiStatusLoaded && !this.aiEnabled) {
+    if (!AI_FEATURE_HIDDEN && this.currentZone() === 'insight' && this.aiStatusLoaded && !this.aiEnabled) {
       this.getUIContext().showAlertDialog({
         title: 'AI 整理暂不可用',
         message: '将进入审稿页，可直接按原文发布到干货区。',
@@ -733,8 +734,11 @@ struct PhotoPublishPage {
 
         Row() {
           Blank().layoutWeight(1)
-          AiAssistChip({ label: 'Ai润色', busy: this.aiTitleBusy, available: this.aiEnabled,
-            action: (): void => { this.aiPolish(); } })
+          // AI 功能合规下架期间隐藏入口（见 utils/aiGating.ets），备案编号下来后恢复
+          if (!AI_FEATURE_HIDDEN) {
+            AiAssistChip({ label: 'Ai润色', busy: this.aiTitleBusy, available: this.aiEnabled,
+              action: (): void => { this.aiPolish(); } })
+          }
         }
         .width('100%')
         .onClick((): void => { this.aiPolish(); })

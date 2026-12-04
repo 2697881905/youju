@@ -3,7 +3,7 @@
 import { common } from '@kit.AbilityKit';
 import { buildPageTransition } from '../utils/styles';
 import { APP_VERSION_NAME } from '../utils/buildMode';
-import { CARD_RADIUS } from '../utils/cardTokens';
+import { CARD_RADIUS, barBottomReserve } from '../utils/cardTokens';
 import { RadiusTokens } from '../design/tokens/radius';
 import { SpaceTokens } from '../design/tokens/space';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
@@ -182,7 +182,7 @@ export struct AboutPage {
             .width('100%');
           }
           .width('100%')
-          .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: 32 });
+          .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: barBottomReserve() });
         }
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .layoutWeight(1)

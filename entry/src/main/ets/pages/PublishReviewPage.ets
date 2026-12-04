@@ -5,6 +5,7 @@
 // 确认发布与按原文发布出口全部原样，本页只做两件事——把 publishFlowStore 草稿映射成 props、
 // 把确认结果走 executePublish（与预览页共用同一发布链路）。
 import { aiAssistEnabled } from '../services/api';
+import { AI_FEATURE_HIDDEN } from '../utils/aiGating';
 import { Genre, MentionRef, StructuredDocument } from '../models/types';
 import { PublishDraft } from '../utils/publishDraft';
 import { publishFlowStore } from '../utils/publishFlowStore';
@@ -18,7 +19,8 @@ import { FeedZone } from '../utils/feedZones';
 import { zoneOfGenre } from '../utils/publishZones';
 import { StructuredReviewSheet } from '../components/StructuredReviewSheet';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
-import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
+import type { HdsNavigationTitleBarOptions, HdsNavigationIconOptions, HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { buildPageTitleBarOptions, GlassTitleRow } from '../design/components/HdsGlassBackSurface';
 import { DesignButton } from '../design/components/DesignButton';
 import { buildPageTransition } from '../utils/styles';
@@ -41,6 +43,9 @@ struct PublishReviewPage {
   @State private resetKey: number = 0;
   // 发布请求进行中：审稿层按钮未受父控，用守卫防重复提交
   @State private publishing: boolean = false;
+  // 加号 Menu 信号：content.menu 圆钮 action 在本页、openMenu 与 document 在审稿组件内，
+  // 跨组件经信号桥接（Index→ProfilePage profileShareSeq 同款先例）
+  @State private addBlockSignal: number = 0;
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   // 审稿内容滚动源：传给内容组件 + HdsNavigation.bindToScrollable 驱动栏级渐变模糊（与随记预览页同款）
   private reviewScroller: Scroller = new Scroller();
@@ -48,6 +53,12 @@ struct PublishReviewPage {
   aboutToAppear(): void {
     this.draft = publishFlowStore.getSession().previewDraft;
     this.resetKey = Date.now();
+    if (AI_FEATURE_HIDDEN) {
+      // AI 功能合规下架期间跳过 AI 可用性请求：审稿层直接手动起步（aiAvailable=false）
+      this.aiAvailable = false;
+      this.aiReady = true;
+      return;
+    }
     aiAssistEnabled()
       .then((enabled: boolean): void => {
         this.aiAvailable = enabled;
@@ -210,10 +221,24 @@ struct PublishReviewPage {
     this.getUIContext().getRouter().back();
   }
 
+  // 右上角加号钮 = 官方 content.menu 圆钮（sys.symbol.plus）：与返回键同源继承栏级
+  // EXQUISITE 玻璃珠。自绘浮层拿不到栏级材质，且 position 伸进栏体区域的触摸会被栏层拦截。
+  private reviewMenuItems(): HdsNavigationMenuItemOptions[] {
+    const content: HdsNavigationIconOptions = {
+      icon: new SymbolGlyphModifier($r('sys.symbol.plus'))
+        .fontSize(24)
+        .fontColor([ColorTokens.primary]),
+      label: '添加信息块',
+      action: (): void => { this.addBlockSignal += 1; },
+    };
+    return [{ content }];
+  }
+
   private reviewTitleBarOptions(): HdsNavigationTitleBarOptions {
     return buildPageTitleBarOptions({
       back: (): void => { this.getUIContext().getRouter().back(); },
       stackBuilder: (): void => { this.topBar(); },
+      menuItems: this.reviewMenuItems(),
     });
   }
 
@@ -274,6 +299,7 @@ struct PublishReviewPage {
         } else {
           StructuredReviewSheet({
             zone: this.zone(),
+            addBlockSignal: this.addBlockSignal,
             genre: this.genreProp(),
             contentText: this.draft.content,
             initialDocument: this.initialDocument(),

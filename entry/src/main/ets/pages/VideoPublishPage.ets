@@ -6,6 +6,7 @@ import { VideoPicker } from '../components/VideoPicker';
 import { safeShowToast } from '../utils/toast';
 import { AiAssistChip } from '../components/AiAssistChip';
 import { AiPolishApplied, aiPolishPreviewStore } from '../utils/aiPolishPreviewStore';
+import { AI_FEATURE_HIDDEN } from '../utils/aiGating';
 import { findActiveAtMention, applyAtMention } from '../utils/atMention';
 import { AtMentionSuggest } from '../components/AtMentionSuggest';
 import { Reveal } from '../design/motion/Reveal';
@@ -295,7 +296,7 @@ struct VideoPublishPage {
       return;
     }
     // AI 整理不可用（状态已确认）时，干货区的审稿层只会空跑：先讲清后果再让作者选择
-    if (this.currentZone() === 'insight' && this.aiStatusLoaded && !this.aiEnabled) {
+    if (!AI_FEATURE_HIDDEN && this.currentZone() === 'insight' && this.aiStatusLoaded && !this.aiEnabled) {
       this.getUIContext().showAlertDialog({
         title: 'AI 整理暂不可用',
         message: '将进入审稿页，可直接按原文发布到干货区。',
@@ -551,13 +552,16 @@ struct VideoPublishPage {
   compositionColumn(): void {
     this.mediaBlock()
     this.writingSheet()
-    Row() {
-      Blank().layoutWeight(1)
-      AiAssistChip({ label: 'Ai润色', busy: this.aiTitleBusy, available: this.aiEnabled,
-        action: (): void => { this.aiPolish(); } })
+     // AI 功能合规下架期间隐藏整行入口（Row 级 onClick 也随隐藏，见 utils/aiGating.ets）
+    if (!AI_FEATURE_HIDDEN) {
+      Row() {
+        Blank().layoutWeight(1)
+        AiAssistChip({ label: 'Ai润色', busy: this.aiTitleBusy, available: this.aiEnabled,
+          action: (): void => { this.aiPolish(); } })
+      }
+      .width('100%')
+      .onClick((): void => { this.aiPolish(); })
     }
-    .width('100%')
-    .onClick((): void => { this.aiPolish(); })
     this.collectionBlock()
     this.circleBlock()
   }

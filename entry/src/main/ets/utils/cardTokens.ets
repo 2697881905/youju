@@ -38,8 +38,10 @@ export function bottomNavInset(): number {
 // —— 悬浮 Dock 几何（首页 HdsTabs 悬浮条 与 详情页 Dock 共用；改这里两处同步）——
 // barWidth.smallWidth：手机竖屏档 Dock 宽（Index 的 barFloatingStyle 与 DetailActionBar 共用）
 export const DOCK_WIDTH_SMALL: number = 300;
-// barBottomMargin 基数：Dock 底沿到系统导航区上沿的呼吸（实际 = 此值 + bottomNavInset()）
-export const DOCK_BOTTOM_MARGIN_BASE: number = 28;
+// barBottomMargin 基数：Dock 底沿到系统导航区上沿的呼吸（实际 = 此值 + bottomNavInset()）。
+// 2026-12-01 从 28 提到 30（云测导航栏项「底部控件抬高避让小于28vp」不通过——手势档
+// dockNavInset=0 时此值就是总避让，28 恰好贴线有像素取整风险，30 留 2vp 余量）。
+export const DOCK_BOTTOM_MARGIN_BASE: number = 30;
 // barSideMargin：Dock 距屏幕侧边的最小留白
 export const DOCK_SIDE_MARGIN_MIN: number = 16;
 // 悬浮条自身高度：真机 dumpLayout 实测 TabBar bounds [99,2427][1037,2602] → 175px ÷ 3.125。

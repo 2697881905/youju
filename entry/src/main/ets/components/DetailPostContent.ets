@@ -25,6 +25,9 @@ export struct DetailPostContent {
   @Prop navMode: boolean = false;
   // 结构化字段投影（含 kind）：字段表与读取都来自 utils/structuredFields
   @Prop pairs: StructuredFieldPair[] = [];
+  // 块序口径透传（默认 true）：审稿预览与详情页统一按 document.blocks 实际顺序渲染
+  // 信息流，上下移动块贯穿发布前后一致；显式传 false 可回退体裁固定版式
+  @Prop followBlockOrder: boolean = true;
   @Prop structuredDocument: StructuredDocument | null = null;
   @Prop genre: string = '';
   @Prop content: string = '';
@@ -298,6 +301,7 @@ export struct DetailPostContent {
           document: this.structuredDocument,
           checkInPostId: this.votePostId,
           genre: this.genre,
+          followBlockOrder: this.followBlockOrder,
           // 辩论对决槽的投票接线：票数快照与回调透传，请求/回滚仍由 DetailPage 持有
           planAVotes: this.planAVotes,
           planBVotes: this.planBVotes,

@@ -1,6 +1,7 @@
 import { AbilityConstant, UIAbility, Want, ConfigurationConstant, Configuration } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import web_webview from '@ohos.web.webview';
 import settings from '@ohos.settings';
 import { initNavModeWatcher, refreshNavMode, refreshBottomNavInset } from '../utils/navMode';
 import { initBreakpointCenter } from '../utils/breakpointCenter';
@@ -16,6 +17,10 @@ export default class EntryAbility extends UIAbility {
   // 主窗口引用：主题切换时重设导航条/状态栏背景
   private winStage: window.WindowStage | null = null;
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // Web 引擎预初始化（官方性能清单，@ohos.web.webview @since 9）：后台异步加载内核并预连
+    // 常访站点——首次进入隐私政策/用户协议页（Web 加载托管声明）时不再同步初始化引擎，
+    // 消除转场卡顿（云测「性能·卡顿率」项，2026-12-03）。主线程调用、应用生命周期一次。
+    web_webview.WebviewController.initializeWebEngine();
     // 登录态水合必须最先执行：早于任何页面/模块的 AppStorage 读取。
     // PersistentStorage 在覆盖安装后的冷启动读不回旧文件（详见 utils/sessionStore.ets 头注释），
     // 会话改由 dataPreferences 独立文件恢复；此处传双上下文（应用级存会话，ability 级定位旧文件迁移）。

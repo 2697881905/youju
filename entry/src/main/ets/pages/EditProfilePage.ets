@@ -9,6 +9,7 @@ import { getCurrentUser, setSession, ensureLogin, getToken, getUserId } from '..
 import { updateMe, getUploadSignature, getUserProfile, resolveUploadPutUrl, toStoredMediaRef } from '../services/api';
 import { compressAvatar, CompressedImage } from '../utils/image';
 import { safeShowToast } from '../utils/toast';
+import { barBottomReserve } from '../utils/cardTokens';
 import { User, UserProfile } from '../models/types';
 import { buildPageTransition } from '../utils/styles';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
@@ -584,7 +585,7 @@ export struct EditProfilePage {
           .width('100%');
         }
         .width('100%')
-        .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: SpaceTokens.md, bottom: 32 })
+        .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: SpaceTokens.md, bottom: barBottomReserve() })
           }
           .width('100%')
           .constraintSize({ minHeight: '100%' })

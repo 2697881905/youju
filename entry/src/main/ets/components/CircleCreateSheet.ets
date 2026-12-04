@@ -14,7 +14,7 @@ import { ColorTokens } from '../design/tokens/color';
 import { SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { safeShowToast } from '../utils/toast';
-import { bottomNavInset } from '../utils/navMode';
+import { computeBottomBarInset } from '../utils/navMode';
 
 // 建圈成功后的回传载荷：带完整元信息，宿主不必再查一次
 export class CircleCreatedPayload {
@@ -120,7 +120,7 @@ export struct CircleCreateSheet {
       })
     }
     .width('100%')
-    .padding({ left: SpaceTokens.xl, right: SpaceTokens.xl, top: SpaceTokens.base, bottom: SpaceTokens.x2l + bottomNavInset() })
+    .padding({ left: SpaceTokens.xl, right: SpaceTokens.xl, top: SpaceTokens.base, bottom: SpaceTokens.x2l + computeBottomBarInset() })
     .alignItems(HorizontalAlign.Start)
   }
 }

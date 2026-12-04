@@ -17,6 +17,7 @@ import { EmptyState } from '../design/components/EmptyState';
 import { getUserId } from '../utils/auth';
 import { bumpNavReturnSignal } from '../utils/navReturnSignal';
 import { fixedThemeBarStyle } from '../utils/systemBar';
+import { barBottomReserve } from '../utils/cardTokens';
 
 @Entry
 @Component
@@ -533,7 +534,7 @@ export struct PrivacySettingsPage {
               .width('100%');
             }
             .width('100%')
-            .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: 32 });
+            .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: barBottomReserve() });
           }
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
           .layoutWeight(1)

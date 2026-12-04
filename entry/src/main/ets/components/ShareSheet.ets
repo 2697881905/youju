@@ -16,7 +16,7 @@ import { listFollowing, sendPostShare } from '../services/api';
 import { getUserId, getToken } from '../utils/auth';
 import { safeShowToast } from '../utils/toast';
 import { resolveActionIcon } from '../utils/actionIcons';
-import { bottomNavInset } from '../utils/navMode';
+import { computeBottomBarInset } from '../utils/navMode';
 import { AvatarView } from './AvatarView';
 
 // 头像行最多直接展示的关注人数，其余通过「更多」入口进入完整面板
@@ -425,6 +425,6 @@ export struct ShareSheet {
       .margin({ top: SpaceTokens.sm })
     }
     .width('100%')
-    .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, bottom: SpaceTokens.lg + bottomNavInset() })
+    .padding({ left: SpaceTokens.sm, right: SpaceTokens.sm, bottom: SpaceTokens.lg + computeBottomBarInset() })
   }
 }

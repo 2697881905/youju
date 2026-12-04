@@ -1,10 +1,14 @@
-// 隐私政策页：内置静态隐私政策文本，无后端调用
+// 隐私政策页：优先加载 AGC 隐私托管（标准化隐私声明服务）的托管声明页（Web），
+// 与托管弹窗内容保持单一来源（AGC FAQ 要求）；查询失败（未接入托管/系统错误）降级内置文本。
 
 import { buildPageTransition } from '../utils/styles';
 import { SpaceTokens } from '../design/tokens/space';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import type { HdsNavigationTitleBarOptions } from '@kit.UIDesignKit';
+import { privacyManager } from '@kit.AppGalleryKit';
+import web_webview from '@ohos.web.webview';
 import { fixedThemeBarStyle } from '../utils/systemBar';
+import { barBottomReserve } from '../utils/cardTokens';
 import {
   buildPageTitleBarOptions,
   GlassTitleRow,
@@ -17,6 +21,25 @@ export struct PrivacyPage {
   @StorageLink('statusBarHeight') statusBarHeight: number = 0;
   // 交给 bindToScrollable 驱动栏级渐变模糊
   private pageScroller: Scroller = new Scroller();
+  // 托管隐私声明 URL：privacyManager（@kit.AppGalleryKit，@since 5.0.0(12)）
+  // getAppPrivacyMgmtInfo 查 AGC 隐私托管的声明链接；查询成功 → Web 加载托管页，
+  // 查询失败（未使用隐私管理服务 1006700003 / 系统错误，侧载/云测环境）→ 内置文本兜底。
+  @State hostedUrl: string = '';
+  private webController: web_webview.WebviewController = new web_webview.WebviewController();
+
+  aboutToAppear(): void {
+    try {
+      const info: privacyManager.AppPrivacyMgmtInfo = privacyManager.getAppPrivacyMgmtInfo();
+      for (const link of info.privacyInfo) {
+        if (link.type === privacyManager.AppPrivacyLinkType.PRIVACY_STATEMENT_LINK) {
+          this.hostedUrl = link.url;
+          break;
+        }
+      }
+    } catch (e) {
+      // 保持空 → build 走内置文本兜底分支
+    }
+  }
 
   private privacyTitleBarOptions(): HdsNavigationTitleBarOptions {
     return buildPageTitleBarOptions({
@@ -36,6 +59,15 @@ export struct PrivacyPage {
   build() {
     HdsNavigation() {
       Column() {
+        if (this.hostedUrl.length > 0) {
+          // 托管模式：穿底让位行固定在 Web 上方（Web 自身滚动，无需滚动让位）
+          GlassBarInsetRow({ statusBarHeight: this.statusBarHeight });
+          // 底部垫底：网页滚动终点抬到导航条上方（测试项 2）：滚动到底最底部功能不被遮挡
+          Web({ src: this.hostedUrl, controller: this.webController })
+            .layoutWeight(1)
+            .width('100%')
+            .padding({ bottom: barBottomReserve() });
+        } else {
         Scroll(this.pageScroller) {
           Column({ space: 16 }) {
             // 穿底让位：状态栏 + MINI 栏高
@@ -115,7 +147,7 @@ export struct PrivacyPage {
               .fontColor($r('app.color.text_secondary'))
               .lineHeight(20)
               .width('100%')
-              .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 16, bottom: 32 });
+              .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 16, bottom: barBottomReserve() });
           }
           .width('100%')
           .padding({ top: 8 });
@@ -124,6 +156,7 @@ export struct PrivacyPage {
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off);
+        }
       }
       .width('100%')
       .height('100%')

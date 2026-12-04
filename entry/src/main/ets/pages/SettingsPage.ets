@@ -406,11 +406,22 @@ export struct SettingsPage {
           }
           .attributeModifier(this.groupCard)
         }
+        // 底部滚动余量：以 ListItem 形式垫底（Blank 参与 List 的 items 布局与滚动范围）。
+        // ⚠️ 不能用 List 的 padding bottom 垫底：List 的 padding 是视口内边距、不参与滚动范围，
+        // 惰性渲染下落在 padding 区内的末组项会被裁剪不实例化——2026-12-02 用户实测「列表滚到
+        // 顶部也看不到隐私政策等选项」实锤（dump 无该行、滚动终点钳制在 padding 上方）。
+        // Scroll 页不受此限（Scroll 的 padding 参与滚动，隐私/通知设置页 padding 垫底已验证生效）。
+        ListItem() {
+          Column() {
+            Blank().width('100%').height(barBottomReserve())
+          }
+          .width('100%')
+        }
       }
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .layoutWeight(1)
       .width('100%')
-      .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8, bottom: barBottomReserve() })
+      .padding({ left: SpaceTokens.pageCompact, right: SpaceTokens.pageCompact, top: 8 })
       .scrollBar(BarState.Off);
       }
       .width('100%')

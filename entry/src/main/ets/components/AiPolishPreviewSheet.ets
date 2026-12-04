@@ -3,7 +3,8 @@ import { RadiusTokens } from '../design/tokens/radius';
 import { LayoutTokens, SpaceTokens } from '../design/tokens/space';
 import { TypeTokens } from '../design/tokens/type';
 import { GlassBarInsetRow } from '../design/components/HdsGlassBackSurface';
-import { bottomNavInset } from '../utils/navMode';
+import { AiContentBadge } from '../design/components/AiContentBadge';
+import { computeBottomBarInset } from '../utils/navMode';
 
 // AI 联合优化（标题 + 正文）的新旧对照预览内容：由 pages/AiPolishPreviewPage 承载。
 // 顶栏（玻璃返回键 + 居中标题 + 右上角取消圆钮）由页面级 HdsNavigation 提供，本组件只留纯内容。
@@ -121,6 +122,8 @@ export struct AiPolishPreviewSheet {
           // 穿底让位条（玻璃顶栏三件套之③）：必须在 Scroll 内容首行，内容才能滚到栏体后方被采样；
           // 高度 = 状态栏 + MINI 栏体高，与全站二级页同口径。
           GlassBarInsetRow({ statusBarHeight: this.statusBarHeight })
+          // AI 生成内容显式标识（合规：《人工智能生成合成内容标识办法》）
+          AiContentBadge()
           this.compareBlock('标题', this.oldTitle, this.newTitle)
           this.compareBlock('正文', this.oldContent, this.newContent)
         }
@@ -158,7 +161,7 @@ export struct AiPolishPreviewSheet {
 
       left: SpaceTokens.lg,
       right: SpaceTokens.lg,
-      bottom: SpaceTokens.xl + bottomNavInset(),
+      bottom: SpaceTokens.xl + computeBottomBarInset(),
     })
     .backgroundColor(ColorTokens.canvas)
   }

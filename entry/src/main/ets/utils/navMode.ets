@@ -102,14 +102,22 @@ export function computeBottomNavInset(): number {
 // 表现为「切换导航模式后底栏高度纹丝不动」。避让高度必须按**模式**给值，不能信这个实测。
 export const GESTURE_INDICATOR_INSET: number = 24;
 
-// 内容级底部安全内边距：按导航模式取值（三键 = 栏高 + 呼吸；手势 = 指示条常量；
-// 悬浮球/未知 = 走既有兜底判别）
+// 内容级底部安全内边距：三键 = 栏高 + 呼吸；手势 = 指示条常量 24；
+// 悬浮球/未知 = 同手势档 24（内容控件宁多勿少）。
+// ⚠️ 未知模式（float_navigation_info 不可读，模拟器/云测环境无系统设置读取能力）**不能给 0**：
+// 2026-12-03 Mate 60 Pro/Mate 80 云测 4+3 次实锤——未知态落 computeBottomNavInset 的「未知→0」，
+// bottomBarInsetVp 恒 0 → 评论输入栏 8+0=8vp 贴屏底被判避让不足；真机日常 settings 可读（手势档）
+// 所以真机正常、云测 0，机型无关纯环境差异。Dock 语义的 computeBottomNavInset「未知→0」保留不动
+// （Dock 贴底悬浮不劣化），仅内容级内边距的未知态改按手势档给安全值。
 export function computeBottomBarInset(): number {
   const mode: string = AppStorage.get<string>(NAV_MODE_KEY) ?? '';
   if (mode === NAV_MODE_GESTURE) {
     return GESTURE_INDICATOR_INSET;
   }
-  return computeBottomNavInset();
+  if (isThreeButtonNav()) {
+    return computeBottomNavInset();
+  }
+  return GESTURE_INDICATOR_INSET;
 }
 
 // 底部避让区实测值上报（Index.setupFullScreen / PostDetailView.applyWindowInsets 两处）。

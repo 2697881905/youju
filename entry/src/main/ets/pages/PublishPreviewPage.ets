@@ -13,7 +13,7 @@ import { buildPageTitleBarOptions, GlassTitleRow } from '../design/components/Hd
 import { DesignButton } from '../design/components/DesignButton';
 import { ColorTokens } from '../design/tokens/color';
 import { SpaceTokens } from '../design/tokens/space';
-import { bottomNavInset } from '../utils/cardTokens';
+import { computeBottomBarInset } from '../utils/navMode';
 import { TypeTokens } from '../design/tokens/type';
 import { MentionRef, StructuredDocument } from '../models/types';
 import { emptyStructuredDocument } from '../utils/structuredDocument';
@@ -210,7 +210,7 @@ struct PublishPreviewPage {
             .layoutWeight(1)
           }
           .width(this.formWidth())
-          .padding({ left: SpaceTokens.md, right: SpaceTokens.md, top: SpaceTokens.sm, bottom: SpaceTokens.md + bottomNavInset() })
+          .padding({ left: SpaceTokens.md, right: SpaceTokens.md, top: SpaceTokens.sm, bottom: SpaceTokens.md + computeBottomBarInset() })
           .alignItems(VerticalAlign.Center)
         }
       }

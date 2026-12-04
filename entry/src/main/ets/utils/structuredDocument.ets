@@ -485,6 +485,15 @@ export function structuredDocumentHasContent(document: StructuredDocument): bool
   return collectStructuredDocument(document).blocks.length > 0;
 }
 
+// ForEach key 内容指纹：块内容变化必须反映到 key，消费方（StructuredFlowView 槽位行等）
+// 才会重建重渲染——key 只含 id 时，编辑中的内容不会刷新（2026-12-04「微调时预览区不实时
+// 渲染」根因：StructuredFlowView 槽位行 key=role:blockId，编辑后 key 不变、行不重建）。
+export function structuredBlockContentKey(block: StructuredBlock): string {
+  return block.title + '|' + block.value + '|' + block.unit + '|' + block.helper + '|'
+    + block.items.join('|') + '|' + block.leftLabel + '|' + block.leftValue + '|'
+    + block.rightLabel + '|' + block.rightValue;
+}
+
 function legacyText(value: string | number | undefined): string {
   if (typeof value === 'number') return String(value);
   return typeof value === 'string' ? value.trim() : '';
